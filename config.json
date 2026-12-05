@@ -1,0 +1,93 @@
+{
+  "station": "АЗС (демо)",
+  "auto_close": true,
+  "poll_interval": 0.25,
+  "lines": [
+    {
+      "name": "Линия 1 — АЗТ 2.0",
+      "protocol": "topaz20",
+      "port": "tcp://192.168.1.50:4001",
+      "baudrate": 4800,
+      "bytesize": 7,
+      "parity": "E",
+      "stopbits": 2,
+      "currency_decimals": 2,
+      "emulator_flow": "1.5",
+      "nozzles": [
+        {
+          "addr": 1,
+          "pump": 1,
+          "number": 1,
+          "fuel": "АИ-92",
+          "price": "61.50"
+        },
+        {
+          "addr": 2,
+          "pump": 1,
+          "number": 2,
+          "fuel": "АИ-95",
+          "price": "69.50"
+        },
+        {
+          "addr": 3,
+          "pump": 2,
+          "number": 1,
+          "fuel": "АИ-92",
+          "price": "61.50"
+        },
+        {
+          "addr": 4,
+          "pump": 2,
+          "number": 2,
+          "fuel": "ДТ",
+          "price": "74.90"
+        }
+      ],
+      "timeout": 0.4,
+      "retries": 3,
+      "direct_start": true
+    },
+    {
+      "name": "Линия 2 — Искра",
+      "protocol": "iskra",
+      "port": "emulator",
+      "baudrate": 9600,
+      "bytesize": 8,
+      "parity": "N",
+      "stopbits": 1,
+      "emulator_flow": "1.5",
+      "nozzles": [
+        {
+          "addr": 1,
+          "pump": 3,
+          "number": 1,
+          "fuel": "АИ-95",
+          "price": "69.50"
+        },
+        {
+          "addr": 2,
+          "pump": 3,
+          "number": 2,
+          "fuel": "ДТ",
+          "price": "74.90"
+        }
+      ],
+      "timeout": 0.4,
+      "retries": 3,
+      "iskra_volume_mode": "auto"
+    }
+  ],
+  "columns": 1,
+  "close_confirm": "always",
+  "payments": {
+    "наличные": {
+      "close_confirm": "underfill"
+    },
+    "банковская карта": {
+      "close_confirm": "underfill"
+    },
+    "топливная карта": {
+      "close_confirm": "underfill"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+# локальные файлы, не для репозитория
+my/
+# журналы стенда, база журнала, служебное
+data/*.log
+data/*.sqlite3
+data/*.pid
+data/bench_cmd*.txt
+__pycache__/
+*.pyc
+# резервные копии конфигурации
+config.*.bak.json
+data/*.png
+data/*.pdf
+data/bloknot.txt
+data/ui_prefs.json
+data/monkey/
+
+# сборка exe
+build/
+dist/
+AzsFront.spec
+backup/
+logs/
+azsfront/_build.py
+# обёртка драйвера АТОЛ ККТ 10 (из дистрибутива драйвера)
+azsfront/kassa/libfptr10.py

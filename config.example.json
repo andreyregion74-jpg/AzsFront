@@ -1,0 +1,63 @@
+{
+  "station": "АЗС №1",
+  "auto_close": true,
+  "poll_interval": 0.25,
+  "columns": 4,
+  "close_confirm": "underfill",
+  "payments": {
+    "наличные": {"close_confirm": "always"},
+    "банковская карта": {"close_confirm": "never"},
+    "топливная карта": {"close_confirm": "never"}
+  },
+  "lines": [
+    {
+      "name": "Линия 1 — АЗТ 2.0",
+      "protocol": "topaz20",
+      "port": "COM3",
+      "baudrate": 4800,
+      "bytesize": 7,
+      "parity": "E",
+      "stopbits": 2,
+      "timeout": 0.4,
+      "retries": 3,
+      "currency_decimals": 2,
+      "nozzles": [
+        {"addr": 1, "pump": 1, "number": 1, "fuel": "АИ-92", "price": "61.50"},
+        {"addr": 2, "pump": 1, "number": 2, "fuel": "АИ-95", "price": "69.50"}
+      ]
+    },
+    {
+      "name": "Линия 2 — Искра",
+      "protocol": "iskra",
+      "port": "tcp://192.168.1.50:4001",
+      "baudrate": 9600,
+      "bytesize": 8,
+      "parity": "N",
+      "stopbits": 1,
+      "timeout": 0.5,
+      "iskra_volume_mode": "auto",
+      "nozzles": [
+        {"addr": 1, "pump": 3, "number": 1, "fuel": "ДТ", "price": "74.90"}
+      ]
+    },
+    {
+      "name": "Линия 3 — PDE (Tatsuno)",
+      "protocol": "pde",
+      "port": "COM5",
+      "baudrate": 9600,
+      "bytesize": 7,
+      "parity": "E",
+      "stopbits": 2,
+      "timeout": 0.15,
+      "retries": 3,
+      "currency_decimals": 2,
+      "pde_extended": false,
+      "pde_money_round": "down",
+      "pde_fuel_codes": {"51": 2, "52": 1},
+      "nozzles": [
+        {"addr": 51, "pump": 5, "number": 1, "fuel": "АИ-95", "price": "65.10"},
+        {"addr": 52, "pump": 5, "number": 2, "fuel": "АИ-92", "price": "58.90"}
+      ]
+    }
+  ]
+}
