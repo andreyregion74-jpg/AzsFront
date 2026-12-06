@@ -24,7 +24,9 @@ from azsfront.discounts.model import ALL_FUELS, parse_discount
 UNITS = ["л", "кг", "м³", "кВт·ч"]
 SUBJECTS = ["подакцизный товар", "товар", "услуга", "работа", "иной предмет расчёта"]
 TAX_SYSTEMS = ["ОСН", "УСН доход", "УСН доход − расход", "ЕСХН", "ПСН"]
-GAUGE_TYPES = [("math", "математический"), ("sens", "Сенс"), ("struna", "Струна"), ("pmp", "ПМП")]
+GAUGE_TYPES = [("math", "математический"), ("veeder_root", "Veeder-Root TLS"), ("sens", "Сенс"), ("struna", "Струна"),
+               ("pmp", "ПМП")]
+GAUGE_UNITS = [("metric", "литры, мм, °C"), ("us", "галлоны, дюймы, °F")]
 
 NEW_TANK_CAPACITY = 10000           # ёмкость резервуара, созданного при переводе старого файла; остаток — None
 TANK_NEW_KEYS = {"height_mm": 0, "dead_mm": 0, "dead_l": 0, "pipe_l": 0}

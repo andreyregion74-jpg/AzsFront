@@ -146,6 +146,22 @@ class PagesTests(Base):
         page.poll.setValue(30)
         self.assertEqual(w.cfg["levelgauges"][0]["poll_s"], 30)
 
+    def test_gauge_page_veeder_root_units(self):
+        cfg = new_cfg()
+        cfg["levelgauges"] = [{"name": "У1", "type": "math", "tanks": [{"tank": 1, "probe": 1}]}]
+        w = self.make(cfg)
+        w.open_page("gauge:0")
+        page = w.pages["devices"].gauge_page
+        self.assertTrue(page.units.isHidden())
+        page.type_box.setCurrentIndex(page.type_box.findData("veeder_root"))
+        g = w.cfg["levelgauges"][0]
+        self.assertEqual((g["type"], g["port"]), ("veeder_root", "emulator"))
+        self.assertFalse(page.units.isHidden())
+        page.units.setCurrentIndex(page.units.findData("us"))
+        self.assertEqual(g["units"], "us")
+        page.type_box.setCurrentIndex(page.type_box.findData("math"))
+        self.assertTrue(page.units.isHidden())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -75,8 +75,9 @@ def non_math_tanks(config: dict) -> dict[int, str]:
 
 
 def make_gauges(config: dict, journal: "Journal", tj: "TankJournal", tech_names: set[str]) -> list[LevelGauge]:
-    """Уровнемеры не типа math — заглушки; остальные резервуары — один математический уровнемер."""
+    """Veeder-Root — драйвер, другие типы (кроме math) — пока заглушки; остальные резервуары — один математический."""
     from .mathgauge import MathGauge
+    from .veeder_root import VeederRootGauge
     gauges: list[LevelGauge] = []
     taken: set[int] = set()
     polls: list[float] = []
@@ -87,6 +88,9 @@ def make_gauges(config: dict, journal: "Journal", tj: "TankJournal", tech_names:
             continue
         tanks = _tanks_of(g)
         taken.update(tanks)
+        if g.get("type") == "veeder_root":
+            gauges.append(VeederRootGauge(g))
+            continue
         gauges.append(StubGauge(str(g.get("name") or g.get("type") or ""),
                                 float(g.get("poll_s") or DEFAULT_POLL_S), tanks))
     rest = [int(t["number"]) for t in config.get("tanks") or [] if int(t["number"]) not in taken]

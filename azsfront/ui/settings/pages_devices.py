@@ -12,7 +12,7 @@ from ... import devstatus
 from ...kassa.atol import DEFAULTS as ATOL_DEFAULTS
 from ...kassa.base import DRIVER_NAMES
 from ...kassa.poscenter import DEFAULTS as POSCENTER_DEFAULTS
-from ...stationcfg import (GAUGE_TYPES, PDE_SIDE_MAX, format_codes, parse_codes, pde_addr, remap_codes, side_moves,
+from ...stationcfg import (GAUGE_TYPES, GAUGE_UNITS, PDE_SIDE_MAX, format_codes, parse_codes, pde_addr, remap_codes, side_moves,
                            valid_side)
 from .common import (DEFAULT_PORT, error_red, MONEY_ROUND, PDE_PRICE_FORMATS, PRICE_FORMATS, PROTOCOLS, TOPUP_MODES, VOLUME_MODES,
                      Page, com_ports, combo, grey_label, grey_text, bold_font)
@@ -600,6 +600,9 @@ class GaugePage(QWidget):
         f.addRow("Название", self.name)
         self.type_box = combo(GAUGE_TYPES, "math")
         f.addRow("Тип", self.type_box)
+        self.units = combo(GAUGE_UNITS, "metric")
+        self.units_label = QLabel("Единицы консоли")
+        f.addRow(self.units_label, self.units)
         self.poll = QSpinBox()
         self.poll.setRange(1, 3600)
         self.poll.setValue(10)
@@ -621,6 +624,7 @@ class GaugePage(QWidget):
         self.name.editingFinished.connect(lambda: self._finish("name", self.name.text()))
         self.type_box.currentIndexChanged.connect(self._type_changed)
         self.poll.valueChanged.connect(lambda v: self._write("poll_s", v))
+        self.units.currentIndexChanged.connect(lambda *_: self._write("units", self.units.currentData()))
         self.link.wire(self._write, self._write_text, self._finish)
 
     @property
@@ -668,6 +672,8 @@ class GaugePage(QWidget):
             except (TypeError, ValueError):
                 self.poll.setValue(10)
             self.port_group.setVisible(g.get("type", "math") != "math")
+            self.units.setCurrentIndex(max(self.units.findData(g.get("units", "metric")), 0))
+            self._show_units(g.get("type", "math"))
             self._fill_tanks()
         finally:
             self._loading = False
@@ -764,8 +770,14 @@ class GaugePage(QWidget):
             finally:
                 self._loading = False
         self.port_group.setVisible(kind != "math")
+        self._show_units(kind)
         if self.changed:
             self.changed()
+
+    def _show_units(self, kind: str) -> None:
+        """Единицы — только у Veeder-Root: консоль отдаёт показания в своих единицах."""
+        self.units.setVisible(kind == "veeder_root")
+        self.units_label.setVisible(kind == "veeder_root")
 
 
 class DevicesPage(_Guarded):
