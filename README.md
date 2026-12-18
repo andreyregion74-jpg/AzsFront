@@ -6,6 +6,10 @@ AzsFront делает практик пусконаладки АЗС для не
 
 ![Главный экран AzsFront (демо-режим)](docs/dizajn_screens/main_light_1280x720.png)
 
+> **🔧 Наладчикам: тестер колонок PDE (Tatsuno) одним файлом.** [Скачать PdeTest.exe](https://github.com/andreyregion74-jpg/AzsFront/releases/download/pdetest-0.1/PdeTest.exe) (Windows, Python не нужен, предварительный выпуск). Находит ТРК на линии, показывает состояние, отпускает пробную дозу, подбирает код топлива. [Подробнее о выпуске](https://github.com/andreyregion74-jpg/AzsFront/releases/tag/pdetest-0.1). Попробовали — [расскажите, что получилось](../../issues/new?template=hardware.md).
+
+*In English: open-source fuel station (petrol / gas station) control software in Python — fuel dispenser control over RS-485 (Topaz AZT 2.0, Iskra, Livny, Tatsuno PDE), POS, shifts, tank gauging (Veeder-Root TLS), with built-in dispenser emulators. The interface and docs are in Russian; issues in English are welcome.*
+
 ## Что уже умеет
 - **Колонки (ТРК):** АЗТ 2.0 (Топаз), Искра, Ливны (Ливенка), PDE (Tatsuno / S-Bench). Заказ в рублях, литрах и «до полного бака», пуск, стоп, долив, недолив со сдачей, блокировка всех постов.
 - **Касса:** чеки через драйверы Штрих-М (POScenter) и АТОЛ 10, а также эмулятор ККТ для проверки без кассы. Для АТОЛ положите `libfptr10.py` из дистрибутива драйвера ККТ 10 в `azsfront/kassa/`.
@@ -33,7 +37,7 @@ python -m azsfront --demo
 | 🧪 Тесты и CI | Расширить тесты, настроить GitHub Actions |
 | 📖 Документация | Инструкции по подключению и пусконаладке |
 
-С чего начать — в [CONTRIBUTING.md](CONTRIBUTING.md). Вопросы и идеи пишите в [Issues](../../issues) или в [Discussions](../../discussions).
+С чего начать — в [CONTRIBUTING.md](CONTRIBUTING.md), небольшие задачи для первого раза — с меткой [good first issue](../../issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22). Вопросы и идеи пишите в [Issues](../../issues) или в [Discussions](../../discussions).
 
 ## Ветки
 Вся работа идёт в `main`; для своих изменений делайте ветку от `main` и присылайте Pull Request.
