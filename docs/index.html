@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AzsFront — открытая программа управления АЗС</title>
+<meta name="description" content="Открытая программа для АЗС на Python: управление колонками по RS-485, касса, смены и резервуары. Ищем людей с доступом к оборудованию.">
+<meta property="og:title" content="AzsFront — открытая программа управления АЗС">
+<meta property="og:description" content="Колонки, касса, смены, резервуары. Имитаторы — можно попробовать без железа. Присоединяйтесь!">
+<meta property="og:image" content="dizajn_screens/main_light_1280x720.png">
+<style>
+:root{
+  --bg:#eef1f4; --panel:#ffffff; --ink:#14181d; --muted:#57616d; --line:#d5dbe2;
+  --accent:#c2410c; --accent-ink:#ffffff; --board:#15181c; --board-ink:#e9edf2; --board-muted:#8b95a1;
+  --ok:#3ddc84; --mid:#ffc53d; --todo:#ff7a66;
+  --mono:ui-monospace,"Cascadia Code","SF Mono",Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#0e1114;--panel:#171b20;--ink:#e8ecf1;--muted:#9aa5b1;--line:#2a313a;--accent:#fb923c;--accent-ink:#1a0d03;--board:#07090b}
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+a{color:var(--accent)}
+a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+header{border-bottom:1px solid var(--line);background:var(--panel)}
+header .wrap{display:flex;align-items:center;gap:22px;flex-wrap:wrap;padding-top:14px;padding-bottom:14px}
+.logo{font-weight:800;font-size:20px;letter-spacing:-.02em;margin-right:auto;color:var(--ink);text-decoration:none}
+.logo span{color:var(--accent)}
+header nav a{color:var(--muted);text-decoration:none;margin-left:18px;font-size:15px}
+header nav a:hover{color:var(--ink)}
+header nav a:first-child{margin-left:0}
+h1{font-size:clamp(34px,6vw,60px);line-height:1.05;letter-spacing:-.03em;margin:0 0 18px;font-weight:800;text-wrap:balance}
+h2{font-size:clamp(25px,3.5vw,34px);line-height:1.15;letter-spacing:-.02em;margin:0 0 12px;text-wrap:balance}
+h3{font-size:18px;margin:0 0 6px}
+section{padding:58px 0 0}
+.lead{font-size:20px;color:var(--muted);max-width:40em;margin:0 0 26px}
+.sub{color:var(--muted);max-width:44em;margin:0 0 26px}
+.btns{display:flex;gap:12px;flex-wrap:wrap}
+.btn{display:inline-block;padding:12px 20px;border-radius:8px;font-weight:600;text-decoration:none;border:1px solid var(--line);color:var(--ink);background:var(--panel)}
+.btn.main{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.hero{padding-top:54px}
+.shot{margin:34px 0 0;background:var(--board);border-radius:14px;padding:10px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;padding:2px 2px 10px}
+.tabs button{font:600 14px/1 inherit;font-family:inherit;border:1px solid #333b45;background:transparent;color:var(--board-muted);padding:9px 14px;border-radius:7px;cursor:pointer}
+.tabs button[aria-pressed="true"]{background:var(--board-ink);border-color:var(--board-ink);color:#111}
+.shot img{display:block;width:100%;height:auto;border-radius:8px;aspect-ratio:16/9}
+.shot figcaption{color:var(--board-muted);font-size:14px;padding:10px 4px 2px}
+/* табло оборудования, как стела цен */
+.board{background:var(--board);color:var(--board-ink);border-radius:14px;padding:8px 22px}
+.row{display:grid;grid-template-columns:200px 1fr 170px;gap:16px;align-items:center;padding:16px 0;border-bottom:1px solid #262d36}
+.row:last-child{border-bottom:0}
+.name{font-family:var(--mono);font-weight:700;font-size:19px}
+.name small{display:block;font:400 13px/1.3 "Segoe UI",system-ui,sans-serif;color:var(--board-muted)}
+.note{color:var(--board-muted);font-size:15px}
+.lamp{justify-self:end;text-align:center;font-family:var(--mono);font-size:13px;font-weight:700;white-space:nowrap;border:1px solid currentColor;border-radius:6px;padding:6px 10px}
+.lamp.ok{color:var(--ok)}.lamp.mid{color:var(--mid)}.lamp.todo{color:var(--todo)}
+@media (max-width:640px){.row{grid-template-columns:1fr;gap:8px}.lamp{justify-self:start}}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px}
+.card p{margin:0;color:var(--muted)}
+.card .go{display:inline-block;margin-top:12px;font-weight:600}
+.code{background:var(--board);color:var(--board-ink);border-radius:12px;padding:18px 20px;position:relative}
+.code pre{margin:0;font:15px/1.8 var(--mono);white-space:pre-wrap;word-break:break-word}
+.code button{margin-top:12px;font:600 14px inherit;font-family:inherit;border:1px solid #3a4350;background:transparent;color:var(--board-ink);padding:8px 14px;border-radius:7px;cursor:pointer}
+.tool{border-left:5px solid var(--accent)}
+ol.steps{padding-left:22px;margin:0}
+ol.steps li{margin-bottom:10px}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin-bottom:10px}
+summary{cursor:pointer;font-weight:600}
+details p{margin:10px 0 0;color:var(--muted)}
+footer{margin-top:64px;border-top:1px solid var(--line);background:var(--panel);padding:26px 0;color:var(--muted);font-size:14px}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <a class="logo" href="#top">Azs<span>Front</span></a>
+    <nav aria-label="Разделы">
+      <a href="#equipment">Оборудование</a>
+      <a href="#features">Что умеет</a>
+      <a href="#try">Попробовать</a>
+      <a href="#join">Помочь</a>
+      <a href="https://github.com/andreyregion74-jpg/AzsFront">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+<div class="wrap">
+
+  <section class="hero">
+    <h1>Открытая программа для АЗС. Помогите довести её до живых колонок</h1>
+    <p class="lead">AzsFront управляет колонками по RS-485 или Ethernet, ведёт кассу, смены и резервуары. Её делает практик пусконаладки для небольших станций. Код открыт, и нужны люди, у которых есть доступ к оборудованию.</p>
+    <div class="btns">
+      <a class="btn main" href="#join">Присоединиться</a>
+      <a class="btn" href="#try">Запустить без железа</a>
+      <a class="btn" href="https://github.com/andreyregion74-jpg/AzsFront">Код на GitHub</a>
+    </div>
+    <figure class="shot">
+      <div class="tabs" role="group" aria-label="Экраны программы">
+        <button type="button" aria-pressed="true" data-src="dizajn_screens/main_light_1280x720.png" data-alt="Главный экран оператора, светлая тема" data-cap="Рабочее место оператора: резервуары сверху, посты ТРК слева, операции справа.">Пульт ТРК</button>
+        <button type="button" aria-pressed="false" data-src="dizajn_screens/main_dark_1280x720.png" data-alt="Главный экран оператора, тёмная тема" data-cap="Тот же пульт в тёмной теме для ночной смены.">Тёмная тема</button>
+        <button type="button" aria-pressed="false" data-src="dizajn_screens/smena_light_1280x720.png" data-alt="Экран смены со сверкой по резервуарам" data-cap="Смена: отпуск по ТРК, деньги по видам оплаты и сверка резервуара.">Смена</button>
+      </div>
+      <img id="screen" src="dizajn_screens/main_light_1280x720.png" alt="Главный экран оператора, светлая тема" width="1280" height="720">
+      <figcaption id="caption">Рабочее место оператора: резервуары сверху, посты ТРК слева, операции справа.</figcaption>
+    </figure>
+  </section>
+
+  <section id="equipment">
+    <h2>Что проверено, а что ждёт вас</h2>
+    <p class="sub">Много кода написано по описаниям протоколов и отлажено на имитаторах. Вот честное состояние на сегодня. Если у вас есть что-то из этого списка, ваш лог обмена передвинет строку на ступень выше.</p>
+    <div class="board">
+      <div class="row"><div class="name">PDE<small>колонки Tatsuno / S-Bench</small></div><div class="note">Проверен на живых колонках и на стенде. Есть отдельный тестер для наладчиков.</div><span class="lamp ok">ЖИВЫЕ КОЛОНКИ</span></div>
+      <div class="row"><div class="name">АЗТ 2.0<small>«Топаз»</small></div><div class="note">Порядок команд проверен на стенде. Нужна проверка на колонке.</div><span class="lamp mid">СТЕНД</span></div>
+      <div class="row"><div class="name">Ливны<small>ТРК «Ливенка», КУП-1…14</small></div><div class="note">Формат сверен по журналу обмена с настоящих колонок. Нужна проверка самой программы.</div><span class="lamp mid">ПО ЖУРНАЛУ</span></div>
+      <div class="row"><div class="name">Искра<small>контроллеры «Топаз»</small></div><div class="note">Пакеты совпадают с примерами из описания. Нужна проверка на колонке.</div><span class="lamp mid">ИМИТАТОР</span></div>
+      <div class="row"><div class="name">Штрих-М<small>драйвер POScenter</small></div><div class="note">Чеки проверяются на эмуляторе. Нужно пробить чек на настоящей кассе.</div><span class="lamp todo">НУЖНА КАССА</span></div>
+      <div class="row"><div class="name">АТОЛ 10<small>драйвер ККТ 10</small></div><div class="note">Проверен на поддельной библиотеке в тестах. Нужна касса.</div><span class="lamp todo">НУЖНА КАССА</span></div>
+      <div class="row"><div class="name">Veeder-Root<small>консоли TLS</small></div><div class="note">Драйвер и имитатор консоли готовы. На живой консоли не запускался.</div><span class="lamp todo">НУЖНА КОНСОЛЬ</span></div>
+    </div>
+  </section>
+
+  <section id="features">
+    <h2>Что умеет уже сейчас</h2>
+    <div class="grid">
+      <div class="card"><h3>Колонки</h3><p>Заказ в рублях, литрах и «до полного бака», пуск, стоп, долив, недолив со сдачей, блокировка всех постов.</p></div>
+      <div class="card"><h3>Касса</h3><p>Чеки через Штрих-М и АТОЛ, эмулятор ККТ для проверки без кассы.</p></div>
+      <div class="card"><h3>Смены и учёт</h3><p>Суммарники, сверка «счётчик ↔ программа», наличные, смена цен, отчёты в Excel.</p></div>
+      <div class="card"><h3>Резервуары</h3><p>Уровнемеры Veeder-Root TLS, расчётный уровнемер, градуировочные таблицы, тревоги.</p></div>
+      <div class="card"><h3>Пусконаладка</h3><p>Каждый пакет обмена в HEX и ASCII, имитаторы колонок, автоматический тестер интерфейса.</p></div>
+      <div class="card"><h3>Дальше</h3><p>Магазин и офис: товары, приход из УПД, обмен со станцией. Пока в планах.</p></div>
+    </div>
+  </section>
+
+  <section id="try">
+    <h2>Попробовать за минуту</h2>
+    <p class="sub">Колонки не нужны: демо-режим запускает имитаторы, а журнал и настройки держит во временной папке. Нужны Windows и Python 3.</p>
+    <div class="code">
+      <pre id="cmd">git clone https://github.com/andreyregion74-jpg/AzsFront.git
+cd AzsFront
+pip install pyserial pyside6 openpyxl
+python -m azsfront --demo</pre>
+      <button type="button" id="copy">Скопировать команды</button>
+    </div>
+    <div class="card tool" style="margin-top:14px">
+      <h3>Наладчикам: тестер колонок PDE одним файлом</h3>
+      <p>Находит ТРК на линии, показывает состояние, отпускает пробную дозу и подбирает код топлива. Python не нужен. Это предварительный выпуск, а доза отпускает топливо по-настоящему: кран — в мерник.</p>
+      <a class="go" href="https://github.com/andreyregion74-jpg/AzsFront/releases/tag/pdetest-0.1">Скачать PdeTest для Windows</a>
+    </div>
+  </section>
+
+  <section id="join">
+    <h2>Кого мы ищем</h2>
+    <p class="sub">Писать код необязательно. Один лог обмена с настоящего оборудования часто ценнее недели программирования.</p>
+    <div class="grid">
+      <div class="card"><h3>Наладчики колонок</h3><p>Подключите программу к ТРК и пришлите лог обмена. Напишите, что сработало, а что нет.</p><a class="go" href="https://github.com/andreyregion74-jpg/AzsFront/issues/new?template=hardware.md">Сообщить о проверке</a></div>
+      <div class="card"><h3>Знатоки касс и уровнемеров</h3><p>Пробейте чек на АТОЛ или Штрих-М, подключите консоль TLS, помогите добавить Струну, ПМП, Сенс.</p><a class="go" href="https://github.com/andreyregion74-jpg/AzsFront/issues/new?template=hardware.md">Рассказать об оборудовании</a></div>
+      <div class="card"><h3>Python-разработчики</h3><p>Новые протоколы (Gilbarco, Wayne, Nara), тесты, CI, интерфейс на PySide6. Начните с простой задачи.</p><a class="go" href="https://github.com/andreyregion74-jpg/AzsFront/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22">Задачи для новичков</a></div>
+      <div class="card"><h3>Операторы и владельцы АЗС</h3><p>Расскажите, что неудобно в вашей нынешней программе и чего не хватает на смене.</p><a class="go" href="https://github.com/andreyregion74-jpg/AzsFront/discussions">Обсудить</a></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Как начать помогать</h2>
+    <ol class="steps">
+      <li>Запустите демо и пройдите один заказ от начала до конца.</li>
+      <li>Выберите своё: оборудование из табло выше или задачу в Issues.</li>
+      <li>Прочитайте <a href="https://github.com/andreyregion74-jpg/AzsFront/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a> и пришлите Pull Request или Issue.</li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>Частые вопросы</h2>
+    <details><summary>Можно уже ставить на АЗС?</summary><p>Только после проверки на вашем оборудовании. Смотрите табло выше: не всё прошло живые испытания. Сначала проверяйте на стенде и отпускайте топливо в мерник.</p></details>
+    <details><summary>Сколько это стоит?</summary><p>Программа бесплатна и открыта под AGPL-3.0: пользоваться и менять можно свободно, а доработки, которые вы раздаёте или запускаете для других по сети, тоже должны быть открыты. Если нужна закрытая коммерческая лицензия, напишите в Issues.</p></details>
+    <details><summary>Что будет с моими правами на код?</summary><p>Они остаются у вас. Присылая изменения, вы принимаете <a href="https://github.com/andreyregion74-jpg/AzsFront/blob/main/CLA.md">соглашение участника</a>: владелец проекта может выпускать AzsFront и на других условиях.</p></details>
+    <details><summary>Что можно присылать из логов?</summary><p>Пакеты обмена и модели оборудования. Не присылайте номера ФН и касс, ИНН, пароли и другие данные станции.</p></details>
+  </section>
+</div>
+</main>
+
+<footer><div class="wrap">AzsFront — открытый проект под лицензией AGPL-3.0. <a href="https://github.com/andreyregion74-jpg/AzsFront">github.com/andreyregion74-jpg/AzsFront</a></div></footer>
+
+<script>
+const screen_=document.getElementById('screen'),cap=document.getElementById('caption'),tabs=document.querySelectorAll('.tabs button');
+tabs.forEach(b=>b.addEventListener('click',()=>{
+  tabs.forEach(x=>x.setAttribute('aria-pressed',x===b));
+  screen_.src=b.dataset.src;screen_.alt=b.dataset.alt;cap.textContent=b.dataset.cap;
+}));
+const copy=document.getElementById('copy');
+copy.addEventListener('click',()=>{
+  const text=document.getElementById('cmd').textContent;
+  (navigator.clipboard?navigator.clipboard.writeText(text):Promise.reject()).then(
+    ()=>copy.textContent='Скопировано',
+    ()=>{getSelection().selectAllChildren(document.getElementById('cmd'));copy.textContent='Выделено — нажмите Ctrl+C'});
+});
+</script>
+</body>
+</html>
