@@ -9,6 +9,7 @@
   python -m azsfront.emulator_server --protocol iskra   --listen tcp://0.0.0.0:4001 --addrs 1,2
   python -m azsfront.emulator_server --protocol pde     --listen COM6 --addrs 1,2,3,4 --products 2,1
   python -m azsfront.emulator_server --protocol livny   --listen COM4 --addrs 1,2,3,4,5      (4800 8S1, с эхо запроса)
+  python -m azsfront.emulator_server --protocol ccnet   --listen tcp://127.0.0.1:4010                 (купюроприёмник)
 """
 
 from __future__ import annotations
@@ -22,6 +23,8 @@ import time
 from datetime import datetime
 from decimal import Decimal
 
+from .cashin import ccnet
+from .cashin.emul import HELP as CCNET_HELP, CcnetEmulator
 from .emulator import make_emulator
 from .protocols import iskra as isk
 from .protocols import livny as lv
@@ -195,21 +198,30 @@ class Bench:
                     w = line.split()
                     if not w:
                         continue
-                    self._log(f"{datetime.now():%H:%M:%S.%f}"[:-3] + f"  == команда стенду: {line}")
-                    try:
-                        if w[0] == "lift":
-                            self.emu.lift(int(w[1]), *[int(x) for x in w[2:3]])
-                        elif w[0] == "hang":
-                            self.emu.hang(int(w[1]))
-                        elif w[0] == "cut":
-                            self.set_link(False)
-                        elif w[0] == "link":
-                            self.set_link(True)
-                        elif w[0] == "preset":
-                            self.emu.bmu_preset(int(w[1]), Decimal(w[2]))
-                    except Exception as e:  # noqa: BLE001
-                        self._log(f"   ошибка команды: {e}")
+                    self.command(line)
         threading.Thread(target=loop, daemon=True).start()
+
+    def command(self, line: str) -> None:
+        self._log(f"{datetime.now():%H:%M:%S.%f}"[:-3] + f"  == команда стенду: {line}")
+        try:
+            self._command(line.split())
+        except Exception as e:  # noqa: BLE001
+            self._log(f"   ошибка команды: {e}")
+
+    def _command(self, w: list[str]) -> None:
+        if w[0] == "lift":
+            self.emu.lift(int(w[1]), *[int(x) for x in w[2:3]])
+        elif w[0] == "hang":
+            self.emu.hang(int(w[1]))
+        elif w[0] == "cut":
+            self.set_link(False)
+        elif w[0] == "link":
+            self.set_link(True)
+        elif w[0] == "preset":
+            self.emu.bmu_preset(int(w[1]), Decimal(w[2]))
+
+    def _about(self) -> str:
+        return f", рукава {sorted(self.emu.nozzles)}"
 
     def set_link(self, on: bool) -> None:
         self.link = on
@@ -264,12 +276,13 @@ class Bench:
         p = {"topaz20": dict(baudrate=4800, bytesize=7, parity="E", stopbits=2),
              "iskra": dict(baudrate=9600, bytesize=8, parity="N", stopbits=1),
              "pde": dict(baudrate=9600, bytesize=7, parity="E", stopbits=2),
-             "livny": dict(baudrate=4800, bytesize=8, parity="S", stopbits=1)}[self.protocol]
+             "livny": dict(baudrate=4800, bytesize=8, parity="S", stopbits=1),
+             "ccnet": dict(baudrate=9600, bytesize=8, parity="N", stopbits=1)}[self.protocol]
         p.update(self.serial_params)
         port = serial.Serial(self.listen, p["baudrate"], bytesize=p["bytesize"], parity=p["parity"],
                              stopbits=p["stopbits"], timeout=0.02)
         self._log(f"Слушаю {self.listen}: {p['baudrate']} {p['bytesize']}{p['parity']}{p['stopbits']}, "
-                 f"протокол {self.protocol}, рукава {sorted(self.emu.nozzles)}")
+                 f"протокол {self.protocol}{self._about()}")
         try:
             while not self._stop.is_set():
                 # отвечаем сразу по приходу кадра: ждём первый байт, затем забираем то, что уже в буфере
@@ -289,7 +302,7 @@ class Bench:
         srv.bind((host, int(port)))
         srv.listen(1)
         srv.settimeout(0.5)
-        self._log(f"Слушаю TCP {host}:{port}, протокол {self.protocol}, рукава {sorted(self.emu.nozzles)}")
+        self._log(f"Слушаю TCP {host}:{port}, протокол {self.protocol}{self._about()}")
         while not self._stop.is_set():
             try:
                 conn, addr = srv.accept()
@@ -310,6 +323,85 @@ class Bench:
                     self.handle_bytes(data, conn.sendall)
             self._log("СУ отключилась")
         srv.close()
+
+
+class CashinBench(Bench):
+    """Стенд-имитатор купюроприёмника: те же порт, журнал и файл команд, но вместо рукавов ТРК — купюры."""
+
+    def __init__(self, listen: str, log=print, serial_params: dict | None = None):
+        self.protocol, self.listen, self.log = "ccnet", listen, log
+        self.emu = CcnetEmulator()
+        self.serial_params = serial_params or {}
+        self.stats = {"ok": 0, "bad": 0}
+        self._stop = threading.Event()
+        self.file = self.state_file = None
+        self.link = True
+        self._buf = bytearray()
+        self._last: tuple = ()
+
+    def _about(self) -> str:
+        return ""
+
+    def _command(self, w: list[str]) -> None:
+        self.emu.command(" ".join(w))
+
+    def handle_bytes(self, data: bytes, send) -> None:
+        self._buf += data
+        while (raw := ccnet.split_frame(self._buf)) is not None:
+            ans = self.emu.handle(raw)
+            if raw != ccnet.ACK_FRAME and (raw, ans) != self._last:     # одинаковый опрос — один раз в журнал
+                self._last = (raw, ans)
+                self._log(f"{datetime.now():%H:%M:%S.%f}"[:-3] + f"  <- {hexs(raw)}\n" + " " * 14 +
+                          f"-> {hexs(ans) if ans else '(нет ответа)'}")
+            if ans:
+                send(ans)
+
+
+def cashin_gui(bench: CashinBench) -> None:
+    from PySide6.QtCore import QObject, QTimer, Signal
+    from PySide6.QtGui import QFont
+    from PySide6.QtWidgets import QApplication, QGridLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
+
+    class Bridge(QObject):
+        line = Signal(str)
+
+    app = QApplication(sys.argv)
+    app.setStyle("Fusion")
+    win = QWidget()
+    win.setWindowTitle(f"Стенд-имитатор купюроприёмника — {bench.listen}")
+    win.resize(900, 600)
+    lay = QVBoxLayout(win)
+    grid = QGridLayout()
+    commands = [(f"{v} ₽", f"insert {v}") for v in bench.emu.types.values()] + [
+        ("Поддельная", "fake"), ("Замятие", "jam"), ("Замятие устранено", "clear"), ("Снять кассету", "cassette out"),
+        ("Кассета полна", "cassette full"), ("Кассета на месте", "cassette in"), ("Выключить питание", "power off"),
+        ("Включить питание", "power on"), ("Оборвать связь", "cut"), ("Восстановить связь", "link"),
+        ("Потерять 3 ответа", "lose 3")]
+    for i, (text, command) in enumerate(commands):
+        b = QPushButton(text)
+        b.clicked.connect(lambda _=False, c=command: bench.command(c))
+        grid.addWidget(b, i // 8, i % 8)
+    lay.addLayout(grid)
+    state = QLabel()
+    lay.addWidget(state)
+    log = QPlainTextEdit()
+    log.setReadOnly(True)
+    log.setFont(QFont("Consolas", 9))
+    log.setMaximumBlockCount(20000)
+    lay.addWidget(log, 1)
+    br = Bridge()
+    br.line.connect(log.appendPlainText)
+    bench.log = br.line.emit
+    timer = QTimer()
+    timer.timeout.connect(lambda: state.setText(
+        f"Состояние {bench.emu.fault or bench.emu.state:02X}   в кассете {len(bench.emu.cassette)} шт., "
+        f"{sum(bench.emu.cassette)} ₽   возвращено {len(bench.emu.returned)}"
+        + ("" if bench.emu.link else "   СВЯЗЬ ОБОРВАНА") + ("" if bench.emu.powered else "   ПИТАНИЯ НЕТ")))
+    timer.start(300)
+    threading.Thread(target=lambda: _safe_run(bench), daemon=True).start()
+    win.show()
+    app.exec()
+    bench.stop()
 
 
 def gui(bench: Bench) -> None:
@@ -404,14 +496,15 @@ def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser(prog="emulator_server")
-    p.add_argument("--protocol", choices=["topaz20", "iskra", "pde", "livny"], required=True)
+    p.add_argument("--protocol", choices=["topaz20", "iskra", "pde", "livny", "ccnet"], required=True)
     p.add_argument("--listen", required=True, help="COM11 или tcp://0.0.0.0:4001")
     p.add_argument("--addrs", default="1,2", help="адреса рукавов через запятую")
     p.add_argument("--flow", default="1.5", help="скорость налива, л/с")
     p.add_argument("--baud", type=int, help="переопределить скорость порта")
     p.add_argument("--nogui", action="store_true")
     p.add_argument("--logfile", help="дублировать журнал обмена в файл")
-    p.add_argument("--commands", help="файл команд стенду: lift N / hang N / cut / link / preset N литры")
+    p.add_argument("--commands", help="файл команд стенду: lift N / hang N / cut / link / preset N литры; "
+                                         f"ccnet: {CCNET_HELP}")
     p.add_argument("--state", help="json-файл суммарников (сохраняются между запусками стенда)")
     p.add_argument("--currency-decimals", type=int, default=2,
                    help="знаков после запятой в цене/сумме колонки: 2 (формат 2.2) или 1 (формат 3.1, цены от 100 ₽)")
@@ -439,7 +532,10 @@ def main() -> int:
         kw["currency_decimals"] = kw.pop("price_decimals")
     else:
         kw["currency_decimals"] = a.currency_decimals
-    bench = Bench(a.protocol, a.listen, [int(x) for x in a.addrs.split(",")], a.flow, serial_params=sp, **kw)
+    if a.protocol == "ccnet":
+        bench = CashinBench(a.listen, serial_params=sp)
+    else:
+        bench = Bench(a.protocol, a.listen, [int(x) for x in a.addrs.split(",")], a.flow, serial_params=sp, **kw)
     if a.state:
         bench.load_state(a.state)
     if a.commands:
@@ -452,7 +548,7 @@ def main() -> int:
         except KeyboardInterrupt:
             pass
     else:
-        gui(bench)
+        (cashin_gui if a.protocol == "ccnet" else gui)(bench)
     return 0
 
 
