@@ -4,6 +4,8 @@
 
 AzsFront делает практик пусконаладки АЗС для небольших станций, которым тяжёлые коммерческие системы не нужны или не по карману. Код открыт, и проекту нужны люди, которые знают колонки, кассы и уровнемеры не по документации, а «в поле».
 
+**Сайт проекта:** https://andreyregion74-jpg.github.io/AzsFront/
+
 ![Главный экран AzsFront (демо-режим)](docs/dizajn_screens/main_light_1280x720.png)
 
 > **🔧 Наладчикам: тестер колонок PDE (Tatsuno) одним файлом.** [Скачать PdeTest.exe](https://github.com/andreyregion74-jpg/AzsFront/releases/download/pdetest-0.1/PdeTest.exe) (Windows, Python не нужен, предварительный выпуск). Находит ТРК на линии, показывает состояние, отпускает пробную дозу, подбирает код топлива. [Подробнее о выпуске](https://github.com/andreyregion74-jpg/AzsFront/releases/tag/pdetest-0.1). Попробовали — [расскажите, что получилось](../../issues/new?template=hardware.md).
