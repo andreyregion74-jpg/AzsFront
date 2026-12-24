@@ -33,6 +33,7 @@ TANK_NEW_KEYS = {"height_mm": 0, "dead_mm": 0, "dead_l": 0, "pipe_l": 0}
 TECH_NAME = "технологический отпуск"
 CASH_NAME = "наличные"
 CASHBOX_PAGE = "cashbox"            # страница «Устройства → Касса»
+CASHIN_PAGE = "cashin"              # страница «Устройства → Купюроприёмник»
 
 
 @dataclass
@@ -430,6 +431,50 @@ def _check_atol(a: dict, err) -> None:
         err("Ставки НДС по налоговым группам заданы неверно", "tax_types")
 
 
+def _used_ports(cfg: dict) -> dict[str, str]:
+    """COM-порты, занятые линиями ТРК, уровнемерами и кассой: {порт: кем занят}."""
+    out = {}
+    for group, title in (("lines", "линией"), ("levelgauges", "уровнемером")):
+        for d in cfg.get(group) or []:
+            if group == "lines" or d.get("type", "math") != "math":
+                out[str(d.get("port", "")).strip().upper()] = f"{title} «{d.get('name', '')}»"
+    kassa = cfg.get("kassa") or {}
+    part = kassa.get(kassa.get("driver") or "") or {}
+    if part.get("connection") == "com":
+        out[f"COM{part.get('com_port')}"] = "кассой"
+    return out
+
+
+def _check_cashin(cfg: dict, err) -> None:
+    """Купюроприёмник: порт, номиналы, предел, кассета."""
+    from .cashin.base import DEFAULTS, DRIVER_NAMES
+    c = {**DEFAULTS, **cfg["cash_acceptor"]}
+    if c["driver"] not in DRIVER_NAMES:
+        err(f"Неизвестный драйвер купюроприёмника «{c['driver']}»", "driver")
+    port = str(c["port"] or "").strip()
+    if not port:
+        err("Укажите порт купюроприёмника", "port")
+    elif port.upper().startswith("TCP://"):
+        if not port.rpartition(":")[2].isdigit():
+            err("Адрес купюроприёмника — в виде tcp://адрес:порт", "port")
+    elif port.upper().startswith("COM") and port.upper() in _used_ports(cfg):
+        err(f"Порт {port} уже занят {_used_ports(cfg)[port.upper()]}", "port")
+    if _int(c["baudrate"]) not in (9600, 19200):
+        err("Скорость купюроприёмника — 9600 или 19200", "baudrate")
+    amounts = [_dec(x) for x in c["denominations"]] if isinstance(c["denominations"], list) else []
+    if not amounts or any(a is None or a <= 0 for a in amounts):
+        err("Выберите хотя бы одну купюру", "denominations")
+    else:
+        limit = _dec(c["max_amount"])
+        if limit is None or limit < min(amounts):
+            err(f"Предел суммы — не меньше наименьшей купюры ({min(amounts)} ₽)", "max_amount")
+    capacity, warn = _int(c["cassette_capacity"]), _int(c["cassette_warn"])
+    if capacity is None or capacity < 1:
+        err("Ёмкость кассеты — от 1 купюры", "cassette_capacity")
+    elif warn is None or not 1 <= warn <= capacity:
+        err("Предупреждение о кассете — от 1 до её ёмкости", "cassette_warn")
+
+
 def check(cfg: dict) -> tuple[list[Problem], list[str]]:
     """Проверки перед сохранением (спецификация §12): ошибки и предупреждения."""
     if is_legacy(cfg):
@@ -648,6 +693,9 @@ def check(cfg: dict) -> tuple[list[Problem], list[str]]:
             _check_poscenter(kassa.get("poscenter") or {}, lambda text, field: err(CASHBOX_PAGE, text, field))
         elif kassa.get("driver") == "atol":
             _check_atol(kassa.get("atol") or {}, lambda text, field: err(CASHBOX_PAGE, text, field))
+
+    if (cfg.get("cash_acceptor") or {}).get("driver"):
+        _check_cashin(cfg, lambda text, field: err(CASHIN_PAGE, text, field))
 
     # Смена
     shift = cfg.get("shift") or {}

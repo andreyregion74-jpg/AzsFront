@@ -19,6 +19,7 @@ from .pages_devices import create_pages as create_devices_pages
 from .pages_discounts import create_pages as create_discounts_pages
 from .pages_fuel import create_pages as create_fuel_pages
 from .pages_general import create_pages
+from .pages_cashin import create_pages as create_cashin_pages
 from .pages_kassa import create_pages as create_kassa_pages
 from .pages_pumps import create_pages as create_pumps_pages
 
@@ -44,6 +45,7 @@ TREE: list[tuple] = [
     ("dbadmin", "Администрирование БД", "Администрирование"),
 ]
 CASHBOX_ID = "cashbox"          # дочерний узел «Касса» под «Устройствами» (страница pages_kassa)
+CASHIN_ID = "cashin"            # и «Купюроприёмник» (pages_cashin)
 # страница-владелец для id из `stationcfg.Problem.page`, когда узла нет в дереве
 PREFIX_OWNER = {"pump": "pumps", "line": "devices", "gauge": "devices", "payment": "payments",
                 "discount": "discounts"}
@@ -52,7 +54,7 @@ PREFIX_OWNER = {"pump": "pumps", "line": "devices", "gauge": "devices", "payment
 class SettingsWindow(QDialog):
     def __init__(self, parent, config: dict, path: Path, warnings: list[str] | None = None,
                  shift_open: bool = False, applied_fuels: set[str] | None = None, on_saved=None,
-                 device_status=None, kassa_probe=None):
+                 device_status=None, kassa_probe=None, cashin_check=None):
         """`warnings` — предупреждения перевода, сделанного до открытия окна (при запуске программы);
         показываются в жёлтой полосе вместе с предупреждениями собственного перевода.
         `shift_open` — смена открыта: цена топлива здесь только для чтения (меняется в «Смена → Цены ГСМ»);
@@ -61,7 +63,8 @@ class SettingsWindow(QDialog):
         `on_saved(cfg)` — «Сохранить» применяет настройки сразу и окно остаётся открытым (главное меню); без него
         окно после записи закрывается (`accept`).
         `device_status()` — связь работающих устройств (`devstatus.statuses`) для колонки «Связь» в «Устройствах».
-        `kassa_probe` — (check, search) главного меню: проверка и поиск кассы с учётом работающей кассы и линий."""
+        `kassa_probe` — (check, search) главного меню: проверка и поиск кассы с учётом работающей кассы и линий.
+        `cashin_check()` — открыть «Проверку купюроприёмника»; вернуть текст, если нельзя."""
         super().__init__(parent)
         self.path = Path(path)
         self.cfg, own = migrate(config)
@@ -113,7 +116,7 @@ class SettingsWindow(QDialog):
         root.addLayout(buttons)
 
         for page in [*create_pages(), *create_discounts_pages(), *create_devices_pages(), *create_fuel_pages(),
-                     *create_pumps_pages(), *create_kassa_pages()]:
+                     *create_pumps_pages(), *create_kassa_pages(), *create_cashin_pages()]:
             self.register(page)
         if shift_open:
             if applied_fuels is None:
@@ -124,6 +127,7 @@ class SettingsWindow(QDialog):
             self.pages["devices"].refresh_links()
         if kassa_probe is not None and CASHBOX_ID in self.pages:
             self.pages[CASHBOX_ID].probe_check, self.pages[CASHBOX_ID].probe_search = kassa_probe
+        self.pages[CASHIN_ID].check_window = cashin_check
         for table in self.findChildren(QTableWidget):
             tune_table(table)
         for form in self.findChildren(QFormLayout):
@@ -186,7 +190,7 @@ class SettingsWindow(QDialog):
         item = self._find_item(node_id)
         if item is not None and item.parent() is not None:
             node = item.parent().data(0, ID_ROLE)
-            return CASHBOX_ID if node_id == CASHBOX_ID else node
+            return node_id if node_id in (CASHBOX_ID, CASHIN_ID) else node
         return PREFIX_OWNER.get(node_id.partition(":")[0], node_id) if ":" in node_id else node_id
 
     def _on_current(self, item: QTreeWidgetItem | None, _prev=None) -> None:
@@ -237,6 +241,8 @@ class SettingsWindow(QDialog):
                     top.addChild(self._make_item(child_text, child_id, grey=False))
                 if node_id == "devices" and (self.cfg.get("kassa") or {}).get("driver"):
                     top.addChild(self._make_item("Касса", CASHBOX_ID, grey=CASHBOX_ID not in self.pages))
+                if node_id == "devices" and (self.cfg.get("cash_acceptor") or {}).get("driver"):
+                    top.addChild(self._make_item("Купюроприёмник", CASHIN_ID, grey=CASHIN_ID not in self.pages))
                 top.setExpanded(True)
             item = self._find_item(current) if current else None
             if item is not None:

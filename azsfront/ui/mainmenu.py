@@ -8,7 +8,7 @@ from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMessageBox, QPushButton, QStackedWidget,
                                QVBoxLayout, QWidget)
@@ -19,6 +19,7 @@ from .. import backup, devstatus, diag, exchlog, updater
 from ..clockwatch import ClockWatch
 from ..bases import diag_settings, load_bases, ws_settings
 from ..controller import Journal, Station, default_config, load_config
+from ..cashin.service import CashInService, make_cashin
 from ..kassa import probe as kassa_probe
 from ..kassa.base import make_kassa
 from ..kassa.service import KassaService
@@ -130,6 +131,8 @@ def make_gauges(config: dict, journal: Journal, tank_journal: TankJournal) -> Ga
     return make_gauge_service(config, journal, tank_journal, tech)
 
 
+CASHIN_BUSY = "Купюроприёмник — идёт приём наличных"
+
 NO_CONTROL_TEXT = "Управление невозможно — откройте смену (главное меню → «Смена» → «Открыть смену»)."
 
 class PageStack(QStackedWidget):
@@ -150,6 +153,8 @@ class PageStack(QStackedWidget):
 
 
 class MainMenu(QWidget):
+    cashin_event = Signal(str, object)          # из потока службы купюроприёмника — в поток окна
+
     def __init__(self, station: Station, config: dict, journal: Journal, config_path: Path = CONFIG,
                  warnings: list[str] | None = None, demo: bool = False, session: Session | None = None):
         """`config` — сырой конфиг (новый формат); станции и рабочему месту уходит его сборка `runtime`.
@@ -184,6 +189,14 @@ class MainMenu(QWidget):
         self.station.set_blocked_tanks(self.tank_journal.blocked())
         self.gauges = make_gauges(config, journal, self.tank_journal)       # живёт вместе со станцией, как касса
         self.gauges.start()
+        self.cashin_event.connect(self._on_cashin)
+        try:
+            self.cashin = self._make_cashin(config)
+        except (ValueError, TypeError) as e:
+            self.cashin = None
+            self.warnings.append(f"Купюроприёмник: {e}")
+        if self.cashin is not None:
+            self.cashin.start()
         self.shift = ShiftService(journal)          # одна на журнал; состояние смены — в базе
         self.station.sales_open = shift_gate(self.shift)
         self._start_clockwatch()
@@ -414,6 +427,7 @@ class MainMenu(QWidget):
             for key, text in self._notices:                 # «Настройки применены», «Резервная копия сохранена»
                 ws.board.post(key, Level.GREEN, text, None, now=ws.clock())
             self._notices = []
+            self.cashin_messages()
             if self.warnings:                               # не модальное окно: серое сообщение на доске, один раз
                 ws.board.post("config", Level.GREY, "Конфигурация переведена в новый формат: "
                               + "; ".join(self.warnings), None, now=ws.clock())
@@ -475,6 +489,53 @@ class MainMenu(QWidget):
         if self._menu_geometry is not None:            # Windows, пока окно развёрнуто, запоминает размер побольше
             self.setGeometry(self._menu_geometry)
 
+    # --- купюроприёмник ---
+
+    def _make_cashin(self, config: dict) -> CashInService | None:
+        svc = make_cashin(config, self.journal)
+        if svc is not None:
+            svc.on_event = self.cashin_event.emit
+        return svc
+
+    def _on_cashin(self, kind: str, _data) -> None:
+        if kind in ("status", "disputed", "credited", "offline", "fault"):
+            self.cashin_messages()
+
+    def cashin_messages(self) -> None:
+        """Сообщения купюроприёмника на доске «Управления»; снимаются, когда причина ушла."""
+        ws = self.workstation
+        if ws is None:
+            return
+        svc, found = self.cashin, {}
+        if svc is not None:
+            st = svc.status()
+            for b in svc.journal.disputed():
+                what = f"{b['amount']} ₽" if b["amount"] else "неизвестного номинала"
+                found[f"cashin:bill:{b['id']}"] = (Level.RED, f"Купюроприёмник: спорная купюра {what}, проверьте кассету "
+                                                   "(Параметры системы → Устройства → Купюроприёмник → Проверка)")
+            if svc.last_error is not None:
+                found["cashin:state"] = (Level.YELLOW, f"Купюроприёмник {st.text}")
+            elif st.online and not st.ready and st.text != "готовится":
+                found["cashin:state"] = (Level.YELLOW, f"Купюроприёмник: {st.text}")
+            elif st.cassette >= svc.warn:
+                found["cashin:cassette"] = (Level.YELLOW, f"Купюроприёмник: в кассете {st.cassette} купюр из "
+                                            f"{svc.capacity} — пора вынимать")
+        for m in list(ws.board.active(ws.clock())):
+            if m.key.startswith("cashin:") and m.key not in found:
+                ws.board.clear(m.key)
+        for key, (level, text) in found.items():
+            ws.board.post(key, level, text, None, now=ws.clock())
+
+    def cashin_check(self) -> str:
+        """«Проверка купюроприёмника» из настроек; текст — почему нельзя."""
+        if self.cashin is None:
+            return "Сначала сохраните настройки — проверяется работающий купюроприёмник."
+        from .cashincheck import CashinCheck
+        who = self.session.full_name if self.session is not None else ""
+        CashinCheck(self.cashin, who, QApplication.activeWindow() or self).exec()
+        self.cashin_messages()
+        return ""
+
     def _active_ops(self) -> list[str]:
         return (self.workstation.active_operations() if self.workstation is not None    # там же магазин и приём
                 else ws.active_operations(self.station))
@@ -483,6 +544,8 @@ class MainMenu(QWidget):
         """Что не даёт пересобрать станцию сейчас: операции и напоминание «аварийный сброс — верните клиенту»
         (оно живёт в «Управлении» и пропало бы вместе с ним)."""
         ops = self._active_ops()
+        if self.cashin is not None and self.cashin.busy:
+            ops.append(CASHIN_BUSY)
         if self.shift_page is not None and self.shift_page.operation:
             ops.append(self.shift_page.operation)      # открытие / закрытие смены: станция и касса нужны шагам
         if self.workstation is not None:
@@ -498,7 +561,8 @@ class MainMenu(QWidget):
                              warnings=self.warnings, shift_open=self.shift.is_open,
                              applied_fuels={f.get("name") for f in self.config.get("fuels") or []},
                              on_saved=self._saved_in_window, device_status=self.device_status,
-                             kassa_probe=(self.kassa_check, self.kassa_search))
+                             kassa_probe=(self.kassa_check, self.kassa_search),
+                             cashin_check=self.cashin_check)
         if page:
             dlg.open_page(page)
         if dlg.exec() and not getattr(dlg, "saved_live", False):
@@ -506,7 +570,7 @@ class MainMenu(QWidget):
 
     def device_status(self) -> dict:
         """Связь работающих линий ТРК, уровнемеров и кассы — для «Параметры системы → Устройства»."""
-        return devstatus.statuses(self.station, self.gauges, self.kassa)
+        return devstatus.statuses(self.station, self.gauges, self.kassa, self.cashin)
 
     def kassa_check(self, kassa_cfg: dict):
         """«Проверка связи» кассы из настроек (поток страницы): те же настройки — через работающую службу."""
@@ -548,6 +612,7 @@ class MainMenu(QWidget):
             new_kassa = make_service(config)                # касса тоже: порт откроет start()
             new_gauges = make_gauges(config, self.journal, self.tank_journal)    # и уровнемеры
             new.set_blocked_tanks(self.tank_journal.blocked())
+            new_cashin = self._make_cashin(config)          # и купюроприёмник
         except Exception as e:  # noqa: BLE001
             self._saved, self._pending = config, None   # в файле — они: окно настроек откроется с ними
             QMessageBox.warning(self, "Настройки", f"Настройки сохранены, но не применены — ошибка в них:\n{e}\n\n"
@@ -563,12 +628,17 @@ class MainMenu(QWidget):
                                 "открыть порт. Проверьте кассу.")
         if not self.gauges.stop():
             QMessageBox.warning(self, "Уровнемеры", "Опрос уровнемеров не остановился — проверьте уровнемеры.")
+        if self.cashin is not None and not self.cashin.stop():
+            QMessageBox.warning(self, "Купюроприёмник", "Опрос купюроприёмника не остановился — порт может быть занят.")
         self.station.stop()                             # потом опрос и линии (порты освобождаются)
         self.gauges = new_gauges
         new_gauges.start()
         self.kassa = new_kassa
         if new_kassa is not None:
             new_kassa.start()
+        self.cashin = new_cashin
+        if new_cashin is not None:
+            new_cashin.start()
         new.sales_open = shift_gate(self.shift)         # до start(): первый же заказ уже видит смену
         new.take_flags(self.station)                    # «Стоп», «СТОП ВСЕ», отключения оператора остаются
         self.station, self.config, self._pending, self._saved = new, config, None, None
@@ -599,6 +669,10 @@ class MainMenu(QWidget):
             else:
                 self.back_to_menu()
             return
+        if not self._closed and self.cashin is not None and self.cashin.busy:
+            QMessageBox.warning(self, "Выход", f"Выход невозможен: {CASHIN_BUSY}")
+            e.ignore()
+            return
         ops = self._active_ops()
         if not self._closed and ops:
             # активные операции — выход запрещён: «Управление» с красным «Выход невозможен: …»
@@ -625,8 +699,12 @@ class MainMenu(QWidget):
                     try:
                         self.gauges.stop()                  # уровнемеры,
                     finally:
-                        self.station.stop()                 # потом опрос и линии
-                        exchlog.configure(None)
+                        try:
+                            if self.cashin is not None:
+                                self.cashin.stop()          # купюроприёмник,
+                        finally:
+                            self.station.stop()             # потом опрос и линии
+                            exchlog.configure(None)
         super().closeEvent(e)
 
 

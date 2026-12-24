@@ -72,8 +72,24 @@ def kassa_link(service) -> Link:
     return Link(WARN if emul else OK, ("ЭМУЛЯТОР — " if emul else "") + text)
 
 
-def statuses(station, gauges=None, kassa=None) -> dict:
-    """{("line", имя, порт): Link, ("gauge", имя): Link, "kassa": Link} — по работающим устройствам
+def cashin_link(service) -> Link:
+    if service is None:
+        return Link(OFF, "не применено — сохраните настройки")
+    st = service.status()
+    prefix = "ЭМУЛЯТОР — " if service.emulator is not None else ""
+    if not st.online:
+        return Link(BAD if service.last_error else OFF, prefix + st.text)
+    text = prefix + "связь есть" + (f", {st.model}" if st.model else "") + (f" № {st.serial}" if st.serial else "")
+    missing = service.missing()
+    if missing:
+        text += f"; нет в приёмнике: {', '.join(str(m) for m in missing)} ₽ — вероятно, старая прошивка"
+    if not st.ready:
+        return Link(WARN, f"{text}; {st.text}")
+    return Link(WARN if prefix or missing else OK, f"{text}; в кассете {st.cassette}")
+
+
+def statuses(station, gauges=None, kassa=None, cashin=None) -> dict:
+    """{("line", имя, порт): Link, ("gauge", имя): Link, "kassa": Link, "cashin": Link} — по работающим устройствам
     (применённый конфиг; у линии в ключе и порт — поменянный, но не сохранённый порт с ним не совпадёт)."""
     out: dict = {}
     for line in getattr(station, "lines", []) or []:
@@ -81,6 +97,7 @@ def statuses(station, gauges=None, kassa=None) -> dict:
     for g in getattr(gauges, "gauges", []) or []:
         out[("gauge", g.name)] = gauge_link(gauges, g)
     out["kassa"] = kassa_link(kassa)
+    out["cashin"] = cashin_link(cashin)
     return out
 
 

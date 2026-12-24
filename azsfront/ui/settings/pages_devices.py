@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
 
 from ... import devstatus
 from ...kassa.atol import DEFAULTS as ATOL_DEFAULTS
+from ...cashin.base import DRIVER_NAMES as CASHIN_NAMES
 from ...kassa.base import DRIVER_NAMES
 from ...kassa.poscenter import DEFAULTS as POSCENTER_DEFAULTS
 from ...stationcfg import (GAUGE_TYPES, GAUGE_UNITS, PDE_SIDE_MAX, format_codes, parse_codes, pde_addr, remap_codes, side_moves,
@@ -18,6 +19,7 @@ from .common import (DEFAULT_PORT, error_red, MONEY_ROUND, PDE_PRICE_FORMATS, PR
                      Page, com_ports, combo, grey_label, grey_text, bold_font)
 from .pages_fuel import _int, _table
 from .pages_general import _Guarded
+from .pages_cashin import apply_cashin
 from .pages_kassa import apply_driver
 
 BAUDS = (1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200)
@@ -806,9 +808,15 @@ class DevicesPage(_Guarded):
         self.add_line_button = QPushButton("Добавить линию")
         self.add_gauge_button = QPushButton("Добавить уровнемер")
         self.add_kassa_button = QPushButton("Добавить кассу")
+        self.add_cashin_button = QPushButton("Добавить купюроприёмник")
         self.delete_button = QPushButton("Удалить")
-        for b in (self.add_line_button, self.add_gauge_button, self.add_kassa_button, self.delete_button):
+        for b in (self.add_line_button, self.add_gauge_button, self.add_kassa_button):
             row.addWidget(b)
+        row.addStretch(1)
+        ov.addLayout(row)
+        row = QHBoxLayout()                     # в один ряд подписи не помещаются
+        row.addWidget(self.add_cashin_button)
+        row.addWidget(self.delete_button)
         row.addStretch(1)
         ov.addLayout(row)
         self.stack.addWidget(overview)
@@ -828,6 +836,7 @@ class DevicesPage(_Guarded):
         self.add_line_button.clicked.connect(self._add_line)
         self.add_gauge_button.clicked.connect(self._add_gauge)
         self.add_kassa_button.clicked.connect(self._add_kassa)
+        self.add_cashin_button.clicked.connect(self._add_cashin)
         self.delete_button.clicked.connect(self._delete)
 
     # --- данные ---------------------------------------------------------------------------------
@@ -860,6 +869,10 @@ class DevicesPage(_Guarded):
         """Раздел `kassa`, если касса добавлена (выбран драйвер)."""
         k = self.cfg.get("kassa") or {}
         return k if k.get("driver") else None
+
+    def _cashin(self) -> dict | None:
+        c = self.cfg.get("cash_acceptor") or {}
+        return c if c.get("driver") else None
 
     def tree_children(self) -> list[tuple[str, str]]:
         kids = [(f"line:{i}", ln.get("name") or f"Линия {i + 1}") for i, ln in enumerate(self.cfg.get("lines") or [])]
@@ -904,6 +917,12 @@ class DevicesPage(_Guarded):
                          self._kassa_port(kassa), ""))
             self._rows.append(("kassa", None))
         self.add_kassa_button.setEnabled(not kassa)
+        cashin = self._cashin()
+        if cashin:
+            rows.append(("Купюроприёмник", "Купюроприёмник", CASHIN_NAMES.get(cashin["driver"], cashin["driver"]),
+                         cashin.get("port", ""), ""))
+            self._rows.append(("cashin", None))
+        self.add_cashin_button.setEnabled(not cashin)
         for r, cells in enumerate(rows):
             self.table.insertRow(r)
             for c, text in enumerate(cells):
@@ -949,7 +968,7 @@ class DevicesPage(_Guarded):
                     out.append(found.get(("gauge", g.get("name", "")),
                                          devstatus.Link(devstatus.OFF, "не применено — сохраните настройки")))
             else:
-                out.append(found.get("kassa", devstatus.Link(devstatus.OFF, "")))
+                out.append(found.get(kind, devstatus.Link(devstatus.OFF, "")))       # «kassa», «cashin»
         return out
 
     def refresh_links(self) -> None:
@@ -1039,12 +1058,20 @@ class DevicesPage(_Guarded):
         apply_driver(self.cfg.setdefault("kassa", {}), driver, self.cfg.get("legal_entities"))
         self._structure_changed()
 
+    def _add_cashin(self) -> None:
+        apply_cashin(self.cfg, "ccnet")                     # драйвер пока один, приёмник — тоже
+        self._structure_changed()
+
     def _delete(self) -> None:
         r = self.table.currentRow()
         lines = self._lines()
         if r < 0:
             return
-        if r < len(lines):
+        if r < len(self._rows) and self._rows[r][0] == "cashin":
+            if not self.ask_delete("купюроприёмник"):
+                return
+            self.cfg["cash_acceptor"]["driver"] = ""        # порт и номиналы остаются на случай возврата
+        elif r < len(lines):
             if not self.ask_delete(f"линию «{lines[r].get('name') or f'Линия {r + 1}'}»"):
                 return
             del lines[r]
