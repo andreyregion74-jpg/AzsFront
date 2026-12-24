@@ -36,12 +36,19 @@ REJECTS = {0x60: "вставлена криво", 0x61: "магнитный да
 TYPES = 24
 
 
+def _crc_row(value: int) -> int:
+    for _ in range(8):
+        value = (value >> 1) ^ 0x8408 if value & 1 else value >> 1
+    return value
+
+
+_CRC = [_crc_row(i) for i in range(256)]
+
+
 def crc16(data: bytes) -> int:
     crc = 0
     for byte in data:
-        crc ^= byte
-        for _ in range(8):
-            crc = (crc >> 1) ^ 0x8408 if crc & 1 else crc >> 1
+        crc = (crc >> 8) ^ _CRC[(crc ^ byte) & 0xFF]
     return crc
 
 

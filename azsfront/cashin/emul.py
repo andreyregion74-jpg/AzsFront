@@ -29,6 +29,8 @@ class CcnetEmulator:
         self.escrow = True              # False — укладывает сразу, без удержания
         self.fault = 0
         self.lose = 0                   # столько следующих ответов «потеряется»; команда при этом выполнена
+        self.lose_acks = 0              # столько следующих подтверждений программы «потеряется» по дороге
+        self.stacker_keeps = True       # купюра, застигнутая сбоем питания в укладчике: True — в кассету, False — наружу
         self.mask = 0
         self.state = cc.POWER_UP
         self.until = 0.0                # когда закончится текущее движение
@@ -127,7 +129,9 @@ class CcnetEmulator:
         """Сброс: купюра из укладчика уходит в кассету, из приёмника — клиенту; ждавшее событие пропадает."""
         self.event, self.mask = None, 0
         if self.bill is not None:
-            if self.state in (cc.STACKING, cc.POWER_UP_STACKER):
+            if self.state == cc.POWER_UP_STACKER and not self.stacker_keeps:
+                self.returned.append(self.types[self.bill])     # выпала без события: программа о ней не узнает
+            elif self.state in (cc.STACKING, cc.POWER_UP_STACKER):
                 self.cassette.append(self.types[self.bill])
             else:
                 self.returned.append(self.types[self.bill])
@@ -147,6 +151,9 @@ class CcnetEmulator:
             except cc.AcceptorError:
                 return cc.frame(bytes([cc.NAK]))
             if data == bytes([cc.ACK]):
+                if self.lose_acks:
+                    self.lose_acks -= 1
+                    return b""
                 self.event = None if self._told else self.event
                 self._told = False
                 return b""
