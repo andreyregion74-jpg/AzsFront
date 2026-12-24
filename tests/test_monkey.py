@@ -8,6 +8,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 from decimal import Decimal
 from pathlib import Path
 
@@ -17,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PySide6.QtCore import QObject, Qt, QTimer, Signal  # noqa: E402
 from PySide6.QtWidgets import QDialog, QMessageBox  # noqa: E402
 
+from azsfront.controller import Journal  # noqa: E402
 from azsfront.protocols.common import State  # noqa: E402
 from azsfront.testing import actions, rules  # noqa: E402
 from azsfront.testing.actions import Action  # noqa: E402
@@ -1460,13 +1462,28 @@ class StepsAsData(unittest.TestCase):
             profile_actions("нет")
 
     def test_realistic_makes_journal_rows_of_every_kind(self):
-        r = run_monkey("demo", seed=1, steps=6, out_dir=None, forward_stderr=False, actions=self.profile("realistic"))
+        r = run_monkey("demo", seed=1, steps=15, out_dir=None, forward_stderr=False, actions=self.profile("realistic"))
         self.assertEqual([f.text for f in r.findings], [])
         st = r.stats
         self.assertGreaterEqual(st["rows"], 2, st)
         self.assertGreater(st["литры"], 0)
         self.assertGreater(st["рубли"], 0)
         self.assertGreater(st["наличные с «Принято»"], 0)
+
+    def test_sale_without_operator_is_closed_by_program(self):
+        only = [a for a in self.profile("realistic") if a.name == "продажа: недолив без оператора"]
+        closed, real = [], Journal.add
+
+        def add(j, *args, **kw):
+            row = real(j, *args, **kw)
+            closed.append(row["auto_closed"])
+            return row
+        with mock.patch.object(Journal, "add", add):
+            for seed in (1, 2, 3, 4):                       # за прогон 3 продажи: пост потом ждёт «Чек» / «Без чека»
+                r = run_monkey("demo", seed=seed, steps=4, out_dir=None, forward_stderr=False, actions=only)
+                self.assertEqual([f.text for f in r.findings], [])
+        self.assertIn("1", closed)
+        self.assertIn("", closed)                           # и оператор иногда успевает раньше
 
     @long_only
     def test_realistic_1000_steps_has_100_rows(self):

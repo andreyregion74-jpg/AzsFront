@@ -139,7 +139,8 @@ class FuelReceipts:
             rid = self.journal.add(row.get("id"), pump, payment, amount, ERROR, error=e)
             self.on_event("failed", (rid, pump, e.text))
             return rid
-        if (self._payments().get(payment) or {}).get("allow_no_receipt"):
+        # закрыто программой по сроку — выбирать «Чек» / «Без чека» некому, чек печатается сразу
+        if (self._payments().get(payment) or {}).get("allow_no_receipt") and row.get("auto_closed") != "1":
             rid = self.journal.add(row.get("id"), pump, payment, amount, CHOICE, receipt)
             self.on_event("choice", pump)
             return rid

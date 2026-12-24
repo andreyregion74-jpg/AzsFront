@@ -548,6 +548,21 @@ class Workstation(QWidget):
                             f"ТРК {pump}: чек не создан — {e}" if pump is not None else f"Чек не создан — {e}",
                             pump, now=self.clock())
 
+    def _auto_closed(self, nz, row: dict) -> None:
+        """Недолив закрыт программой по сроку: деньги клиенту ещё никто не вернул — красное, как после аварийного
+        сброса (минута или до нового заказа). Скрытое основание (приложение) возвращает само."""
+        basis = next((b for b in self.bases if b.name == row.get("payment")), None)
+        if row.get("auto_closed") != "1" or row.get("underfilled") != "1" or (basis is not None and basis.hidden):
+            return
+        refund = Decimal(str(row.get("refund") or 0))
+        if refund <= 0:
+            return
+        now = self.clock()
+        self.board.post(f"emergency:{nz.pump}", Level.RED,
+                        f"ТРК {nz.pump}: недолив закрыт автоматически — верните клиенту {fmt_money(refund)} ₽",
+                        nz.pump, now=now)
+        self._emergency_at[nz.pump] = now
+
     def _apply_pick(self, row: dict, pick: str) -> None:
         """Выбор оператора на посту с недоливом: запись о чеке этой строки ждёт выбора — «Чек» / «Без чека»."""
         if self.receipts is None:
@@ -582,6 +597,8 @@ class Workstation(QWidget):
                                 now=now)
                 self._emergency_at[nz.pump] = now
             pick = self._take_pick(nz)
+            if nz is not None and pick is None:
+                self._auto_closed(nz, row)
             if row:
                 if pick is not None and row.get("underfilled") == "1" and row.get("payment") in cashless_names(self.bases):
                     self.journal.mark_refund(row["id"], self._tank_user())     # «Чек» / «Без чека» — возврат клиенту сделан
@@ -647,6 +664,8 @@ class Workstation(QWidget):
         if self.date_label.text() != date:
             self.date_label.setText(date)
         self._update_shift_label()
+        if any(n.close_left is not None for n in self.station.nozzles):
+            self._dirty = True                      # на посту идёт отсчёт автозакрытия
         if self._tanks_stale or (self.gauges is None and (self._tanks_at is None or now - self._tanks_at >= TANKS_EVERY)):
             self.refresh_tanks(now)
         if self._dirty:

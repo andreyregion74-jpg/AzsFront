@@ -33,6 +33,7 @@ TANK_NEW_KEYS = {"height_mm": 0, "dead_mm": 0, "dead_l": 0, "pipe_l": 0}
 TECH_NAME = "технологический отпуск"
 CASH_NAME = "наличные"
 CASHBOX_PAGE = "cashbox"            # страница «Устройства → Касса»
+CLOSE_TIMEOUT_MAX = 600             # предел срока «Закрывать без оператора» у основания, с
 CASHIN_PAGE = "cashin"              # страница «Устройства → Купюроприёмник»
 
 
@@ -627,6 +628,11 @@ def check(cfg: dict) -> tuple[list[Problem], list[str]]:
         if mode not in RECEIPT_MODES:
             err(f"payment:{n}", "режим «аванс» будет в следующем шаге кассы" if mode == "advance"
                 else f"«{n}»: неизвестный режим чека «{mode}»", "receipt_mode")
+        wait = (p or {}).get("close_timeout")
+        if wait is not None and (isinstance(wait, bool) or not isinstance(wait, int)
+                                 or not 0 <= wait <= CLOSE_TIMEOUT_MAX):
+            err(f"payment:{n}", f"«{n}»: срок «Закрывать без оператора» — целое число от 0 до {CLOSE_TIMEOUT_MAX} с",
+                "close_timeout")
 
     # Скидки
     raw_discounts = cfg.get("discounts") or []

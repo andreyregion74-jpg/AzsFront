@@ -630,6 +630,58 @@ class AwaitReceiptUi(unittest.TestCase):
     def receipts(self) -> list:
         return self.w.receipts.journal.since("2000-01-01")
 
+    def auto_close(self, payment: str):
+        """Недолив со сроком 30 с: оператор ничего не нажал, продажу закрыла программа."""
+        self.st.payments[payment]["close_timeout"] = 30
+        nz = self.underfill(payment)
+        self.assertTrue(nz.awaiting)
+        self.w.tick()
+        view = next(v for v in self.w._views() if v.pump == 1)
+        self.assertIn(f"закроется через {nz.close_left} с", view.problem)
+        self.run_poll(32)
+        settle(self.w)
+        self.w.tick()
+        self.assertIsNone(nz.order)
+        return self.journal.recent()[0]
+
+    def test_auto_close_card(self):
+        """Чек печатается без выбора «Чек» / «Без чека», возврат не отмечен сделанным, оператору — красное."""
+        row = self.auto_close(CARD)
+        self.assertEqual((row["auto_closed"], row["refund_done"] or ""), ("1", ""))
+        self.assertEqual([r["state"] for r in self.receipts()], ["printed"])
+        self.assertIsNone(self.w.receipts.waiting(1))
+        from azsfront.ui.postmodel import fmt_money
+        refund = fmt_money(D(row["refund"]))
+        self.assertEqual(self.board_texts()["emergency:1"],
+                         f"ТРК 1: недолив закрыт автоматически — верните клиенту {refund} ₽")
+        self.assertIn(f"Возврат клиенту {refund} ₽ · закрыто автоматически", self.w.panel.last.text())
+        self.assertIs(self.w.panel.btn_order.isHidden(), False)
+        self.t += 61
+        self.w.tick()
+        self.assertNotIn("emergency:1", self.board_texts())
+
+    def test_auto_close_message_gone_with_new_order(self):
+        self.auto_close("наличные")
+        self.assertIn("emergency:1", self.board_texts())
+        self.st.preset(self.st.find(1, 1), PresetKind.VOLUME, D("5"), payment="наличные")
+        settle(self.w)
+        self.assertNotIn("emergency:1", self.board_texts())
+
+    def test_auto_close_hidden_basis_is_silent(self):
+        next(b for b in self.w.bases if b.name == CARD).hidden = True
+        self.auto_close(CARD)
+        self.assertNotIn("emergency:1", self.board_texts())
+
+    def test_operator_close_has_no_auto_message(self):
+        self.st.payments[CARD]["close_timeout"] = 30
+        self.underfill(CARD)
+        self.w.panel.btn_receipt.click()
+        settle(self.w)
+        self.assertNotIn("emergency:1", self.board_texts())
+        row = self.journal.recent()[0]
+        self.assertEqual(row["auto_closed"], "")
+        self.assertTrue(row["refund_done"])
+
     def test_cash_buttons(self):
         nz = self.underfill("наличные")
         self.assertTrue(nz.awaiting)

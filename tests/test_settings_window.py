@@ -435,6 +435,35 @@ class GeneralPages(Base):
         self.combo_set(card.close_confirm, "")
         self.assertNotIn("close_confirm", w.cfg["payments"][name])
 
+    def test_close_timeout(self):
+        w = self.make()
+        name = next(n for n, p in w.cfg["payments"].items() if not p.get("tech") and not p.get("default"))
+        card, p = self.basis_card(w, name), w.cfg["payments"][name]
+        self.assertFalse(card.close_auto.isChecked())
+        self.assertFalse(card.close_timeout.isEnabled())
+        self.assertNotIn("close_timeout", p)
+        card.close_auto.setChecked(True)
+        self.assertEqual(p["close_timeout"], 30)
+        card.close_timeout.setValue(0)
+        self.assertEqual(p["close_timeout"], 0)
+        card.show_basis(name)
+        self.assertTrue(card.close_auto.isChecked())
+        self.assertEqual(card.close_timeout.value(), 0)
+        card.postpay.setChecked(True)                       # у постоплаты ожидания нет
+        self.assertFalse(card.close_auto.isEnabled())
+        card.postpay.setChecked(False)
+        card.close_auto.setChecked(False)
+        self.assertNotIn("close_timeout", p)
+        tech = next(n for n, x in w.cfg["payments"].items() if x.get("tech"))
+        self.assertFalse(self.basis_card(w, tech).close_auto.isEnabled())
+
+    def test_close_timeout_checked(self):
+        for value, bad in ((0, False), (600, False), (601, True), (-1, True), ("30", True), (True, True)):
+            cfg = new_cfg()
+            cfg["payments"]["наличные"]["close_timeout"] = value
+            found = [x.page for x in check(cfg)[0] if x.field == "close_timeout"]
+            self.assertEqual(found, ["payment:наличные"] if bad else [], value)
+
 
 class FuelTanks(Base):
     def make_cfg(self):

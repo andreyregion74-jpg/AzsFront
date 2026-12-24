@@ -120,7 +120,8 @@ def underfill_refund(nz: Nozzle) -> Decimal:
 
 def _underfill_text(nz: Nozzle) -> str:
     short_l, refund = underfill_calc(nz)
-    return f"вернуть клиенту {fmt_money(refund)} ₽ · недолив {fmt_liters(short_l)} л"
+    text = f"вернуть клиенту {fmt_money(refund)} ₽ · недолив {fmt_liters(short_l)} л"
+    return text if nz.close_left is None else f"закроется через {nz.close_left} с · {text}"   # конец строки обрезается
 
 
 def _icon(order_nz: Nozzle | None, bases: list[Basis]) -> str:

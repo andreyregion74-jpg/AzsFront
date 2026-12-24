@@ -11,9 +11,10 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDoubleS
                                QWidget)
 
 from ...bases import diag_settings, shift_settings, ws_settings
-from ...stationcfg import TAX_SYSTEMS
+from ...stationcfg import CLOSE_TIMEOUT_MAX, TAX_SYSTEMS
 from .common import Page, grey_label, make_combo, set_combo
 
+CLOSE_TIMEOUT = 30              # срок при включении «Закрывать без оператора», с
 CLOSE_MODES = [("never", "сразу, без оператора"), ("underfill", "оператор — только при недоливе"),
                ("always", "всегда оператор (чек в конце налива)")]
 START_MODES = [("confirm", "с подтверждением"), ("auto", "авто")]
@@ -407,8 +408,11 @@ class PaymentCard(Page):
         form.addRow("Тип", self.kind)
         self.fuel = QCheckBox("Топливо")
         self.goods = QCheckBox("Товары")
-        form.addRow("Применяется для", self.fuel)
-        form.addRow("", self.goods)
+        uses = QHBoxLayout()
+        uses.addWidget(self.fuel)
+        uses.addWidget(self.goods)
+        uses.addStretch(1)
+        form.addRow("Применяется для", uses)
         self.default = QCheckBox("Основание по умолчанию")
         form.addRow(self.default)
         self.hidden = QCheckBox("Скрытое (работает, но оператор его не видит — например, оплата из приложения)")
@@ -419,6 +423,13 @@ class PaymentCard(Page):
         form.addRow(self.tech)
         self.close_confirm = make_combo([("", "как в «Управлении»")] + CLOSE_MODES)
         form.addRow("Закрытие налива", self.close_confirm)
+        self.close_auto = QCheckBox("Закрывать без оператора через")
+        self.close_auto.setToolTip("Никто не нажал «Долив» или «Отменить заказ» — продажа закроется сама по факту налива.\n"
+                                   "После «Стоп» пост сам не закрывается. 0 с — закрывать сразу.")
+        self.close_timeout = QSpinBox()
+        self.close_timeout.setRange(0, CLOSE_TIMEOUT_MAX)
+        self.close_timeout.setSuffix(" с")
+        form.addRow(self.close_auto, self.close_timeout)
         self.receipt = QCheckBox("Печатать чек")
         form.addRow(self.receipt)
         self.allow_no_receipt = QCheckBox("Разрешить «Без чека»")
@@ -429,12 +440,13 @@ class PaymentCard(Page):
         self.body.addStretch(1)
         self.fields.update({"name": self.name, "short": self.short, "code": self.code, "kind": self.kind,
                             "default": self.default, "hidden": self.hidden, "blocked": self.blocked,
-                            "tech": self.tech, "close_confirm": self.close_confirm,
+                            "tech": self.tech, "close_confirm": self.close_confirm, "close_timeout": self.close_timeout,
                             "receipt": self.receipt, "allow_no_receipt": self.allow_no_receipt,
                             "postpay": self.postpay})
         self.receipt.toggled.connect(lambda v: self._set("receipt", bool(v)))
         self.allow_no_receipt.toggled.connect(lambda v: self._set("allow_no_receipt", bool(v)))
         self.postpay.toggled.connect(lambda v: self._set("postpay", bool(v)))
+        self.postpay.toggled.connect(lambda _v: self._show_receipt_flags())
         self.name.editingFinished.connect(self._rename)
         self.short.textChanged.connect(lambda t: self._set("short", t))
         self.code.textChanged.connect(lambda t: self._set("code", t))
@@ -442,6 +454,8 @@ class PaymentCard(Page):
         self.fuel.toggled.connect(lambda v: self._set("fuel", bool(v)))
         self.goods.toggled.connect(lambda v: self._set("goods", bool(v)))
         self.close_confirm.currentIndexChanged.connect(self._write_close)
+        self.close_auto.toggled.connect(self._write_timeout)
+        self.close_timeout.valueChanged.connect(self._write_timeout)
         self.default.toggled.connect(self._toggle_default)
         self.hidden.toggled.connect(lambda v: self._toggle_hidden("hidden", bool(v)))
         self.blocked.toggled.connect(lambda v: self._toggle_hidden("blocked", bool(v)))
@@ -559,6 +573,9 @@ class PaymentCard(Page):
             self.blocked.setChecked(bool(p.get("blocked")))
             self.tech.setChecked(bool(p.get("tech")))
             set_combo(self.close_confirm, p.get("close_confirm", ""))
+            wait = p.get("close_timeout")
+            self.close_auto.setChecked(wait is not None)
+            self.close_timeout.setValue(wait if isinstance(wait, int) else CLOSE_TIMEOUT)
             self.receipt.setChecked(bool(p.get("receipt", not p.get("tech"))))
             self.allow_no_receipt.setChecked(bool(p.get("allow_no_receipt", False)))
             self.postpay.setChecked(bool(p.get("postpay", False)))
@@ -572,6 +589,9 @@ class PaymentCard(Page):
         tech = bool(self.basis.get("tech"))
         self.receipt.setHidden(tech)
         self.allow_no_receipt.setHidden(tech)
+        waits = not tech and not self.basis.get("postpay")      # без ожидания оператора и срок не нужен
+        self.close_auto.setEnabled(waits)
+        self.close_timeout.setEnabled(waits and self.close_auto.isChecked())
         self.postpay.setEnabled(not tech)               # технологический отпуск — без постоплаты
         self.discount_group.setHidden(tech)
 
@@ -593,6 +613,16 @@ class PaymentCard(Page):
             self.basis["close_confirm"] = value
         else:
             self.basis.pop("close_confirm", None)
+        self._edited()
+
+    def _write_timeout(self, *_args) -> None:
+        if self._loading or self.key not in self.cfg.get("payments", {}):
+            return
+        if self.close_auto.isChecked():
+            self.basis["close_timeout"] = self.close_timeout.value()
+        else:
+            self.basis.pop("close_timeout", None)
+        self._show_receipt_flags()
         self._edited()
 
     def _rename(self) -> None:

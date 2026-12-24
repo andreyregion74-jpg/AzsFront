@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import functools
 import json
+import math
 import sqlite3
 import sys
 import threading
@@ -27,7 +28,7 @@ from .protocols.iskra import Iskra
 from .protocols.livny import Livny
 from .protocols.pde import Pde
 from .protocols.topaz20 import Topaz20
-from .stationcfg import runtime
+from .stationcfg import CLOSE_TIMEOUT_MAX, runtime
 from . import exchlog
 from .transport import Transport, make_transport
 
@@ -42,6 +43,7 @@ EMERGENCY_CHECK = "аварийный сброс: данные с дисплея
 AFTER_EMERGENCY_CHECK = "после аварийного сброса — сверить с записью оператора"
 SHIFT_CLOSED_TEXT = "Смена закрыта — откройте смену"
 RESET_RETRY_SECONDS = 5.0       # пост «требует проверки»: повтор «Сброса» оставшейся дозы не чаще (общая линия RS-485)
+CLOSE_RETRY_SECONDS = 5.0       # автозакрытие не прошло (связь, отказ колонки): повтор не чаще
 RESET_STUCK_ATTEMPTS = 3        # после стольких безуспешных «Сбросов» — красное «доза не снимается»
 
 
@@ -89,6 +91,11 @@ class Nozzle:
     busy: bool = False                  # идёт команда — не мешать опросом итогов
     awaiting: bool = False              # недолив: ждём решения оператора («Отменить заказ» или «Долив»)
     pending_fill: FillResult | None = None   # АЗТ, режим confirm_first: налив подтверждён «8», итоги ждут решения оператора
+    # автозакрытие (close_timeout основания): с какого момента идёт отсчёт, сколько секунд осталось (для окна),
+    # раньше какого момента не повторять после сбоя
+    close_since: float | None = None
+    close_left: int | None = None
+    close_retry: float | None = None
     last_fill: FillResult | None = None
     forbidden: bool = False             # запрет в настройках: заказ не принимается, опрос идёт
     tank: int | None = None             # номер резервуара пистолета (None — не определён)
@@ -99,7 +106,7 @@ class Nozzle:
 
 
 FILL_KEYS = ("id", "fuel", "preset_kind", "preset_value", "price", "volume", "amount", "prepaid", "refund",
-             "payment", "underfilled", "check", "counter_start", "counter_end", "transaction_no")
+             "payment", "underfilled", "auto_closed", "check", "counter_start", "counter_end", "transaction_no")
 
 
 def event_text(kind: str, data: object) -> str:
@@ -177,7 +184,7 @@ class Journal:
             amount TEXT, prepaid TEXT, refund TEXT, payment TEXT, overfill INTEGER, transaction_no TEXT)""")
         have = {r[1] for r in self.db.execute("PRAGMA table_info(fills)")}
         for col in ("counter_start", "counter_end", "counter_check", "accepted", "paid", "refund_done", "underfilled",
-                    "base_price", "discount", "discounts"):
+                    "base_price", "discount", "discounts", "auto_closed"):
             if col not in have:                 # журнал от прошлой версии программы
                 self.db.execute(f"ALTER TABLE fills ADD COLUMN {col} TEXT")
         # частичный индекс: выборка «ждёт оплаты» идёт на GUI-потоке при каждом кадре/выборе поста
@@ -200,12 +207,14 @@ class Journal:
             self.db.commit()
 
     def add(self, nz: Nozzle, order: Order | None, res: FillResult, counter_end: Decimal | None = None,
-            check: str = "", underfilled: bool = False, pricing: Pricing | None = None) -> dict:
+            check: str = "", underfilled: bool = False, pricing: Pricing | None = None,
+            auto_closed: bool = False) -> dict:
         """check — готовая отметка сверки (напр. «не подтверждено»); без неё сверка по суммарнику.
         pricing — расчёт скидки по факту налива; без него — скидка заказа.
 
         underfilled — недолив по решению станции (Station.underfilled на момент закрытия): только такие продажи
-        дают «Повторить заказ», «Чек, возврат N ₽» и строку возврата."""
+        дают «Повторить заказ», «Чек, возврат N ₽» и строку возврата.
+        auto_closed — продажу закрыла программа по сроку, без оператора: возврат клиенту ещё никто не сделал."""
         fact = pricing if pricing is not None else (order.pricing if order else None)
         paid = paid_of(order)
         refund = (paid - res.amount) if paid is not None else None
@@ -226,6 +235,7 @@ class Journal:
             "accepted": str(order.accepted) if order and order.accepted is not None else "",
             "paid": "0" if order and order.postpay and res.amount > 0 else "",
             "underfilled": "1" if underfilled else "",
+            "auto_closed": "1" if auto_closed else "",
             **_discount_columns(nz, fact, res),
         }
         with self.lock:
@@ -572,6 +582,7 @@ class Station:
                     st = nz.status
                 try:
                     self._auto(nz, prev, st)
+                    self._close_waiting(nz)
                 except (ProtocolError, Rejected, OSError) as e:     # напр. «Отменить заказ» оператора успел раньше
                     self.on_event("error", (nz, str(e)))
 
@@ -675,6 +686,8 @@ class Station:
                                                                       nz.status.nozzle_up, nz.status.error)
         lifted = st.nozzle_up and not nz.status.nozzle_up and nz.status.state != State.OFFLINE
         nz.status = st
+        if st.nozzle_up or st.state in (State.OFFLINE, State.ERROR):
+            self._stop_countdown(nz)                # кран снят или колонка не отвечает — отсчёт заново
         if changed:
             self.on_event("status", nz)
         if lifted:                                  # кран снят с повешенного (не «связь появилась при снятом кране»)
@@ -703,10 +716,57 @@ class Station:
                         nz.pending_fill = self._do(nz, lambda: nz.line.driver.confirm(nz.addr), "итоги налива")
                     except (Rejected, ProtocolError):
                         nz.pending_fill = None      # не вышло — ждём оператора по-старому («U» до «8»)
-                nz.awaiting = True
+                self._stop_countdown(nz)
+                nz.awaiting, nz.close_retry = True, None
                 self.on_event("underfill" if under else "await_close", nz)
             return
         self.finish(nz)
+
+    # ---------- автозакрытие без оператора ----------
+
+    def close_timeout(self, order: Order) -> int | None:
+        """Сколько секунд ждать оператора, прежде чем закрыть продажу самим; None — ждать бессрочно."""
+        p = self.payments.get(order.payment) or {}
+        value = p.get("close_timeout")
+        if p.get("tech") or order.postpay or not isinstance(value, int) or isinstance(value, bool):
+            return None
+        return value if 0 <= value <= CLOSE_TIMEOUT_MAX else None
+
+    @staticmethod
+    def _stop_countdown(nz: Nozzle) -> None:
+        nz.close_since = nz.close_left = None
+
+    def _may_close(self, nz: Nozzle) -> bool:
+        """Продажа ждёт оператора, а колонка спокойна: связь есть, кран не снят, топливо не льётся и не разрешено.
+        После «Стоп» на посту уже разбирается человек — сами не закрываем. АЗТ 2.0 в «налив окончен» положение
+        крана не сообщает — считается повешенным."""
+        st = nz.status
+        return (nz.awaiting and nz.order is not None and not nz.order.held and not st.nozzle_up
+                and st.state not in (State.OFFLINE, State.ERROR, *RISKY)
+                and nz.pump not in self.blocked and nz.pump not in self.disabled and nz.pump not in self.needs_check)
+
+    def _close_waiting(self, nz: Nozzle) -> None:
+        """Опрос: отсчёт срока основания; вышел — закрыть продажу по факту, как «Отменить заказ» оператора."""
+        order = nz.order
+        limit = self.close_timeout(order) if order is not None and nz.awaiting else None
+        if limit is None or not self._may_close(nz):
+            self._stop_countdown(nz)
+            return
+        now = self.clock()
+        if nz.close_since is None:
+            nz.close_since = now
+        left = limit - (now - nz.close_since)
+        nz.close_left = max(0, math.ceil(left))
+        if left > 0 or (nz.close_retry is not None and now < nz.close_retry):
+            return
+        with self._lock(nz.pump):
+            # пока ждали замок, оператор мог нажать «Долив» или «Отменить заказ», клиент — снять кран
+            if not self._refresh(nz) or nz.order is not order or not self._may_close(nz):
+                self._stop_countdown(nz)
+                return
+            nz.close_retry = now + CLOSE_RETRY_SECONDS
+            self.finish(nz, auto=True)
+            nz.close_retry = None
 
     def close_mode(self, order: Order) -> str:
         """Когда закрытие налива ждёт оператора: never | underfill | always — по виду оплаты из config.json."""
@@ -1252,8 +1312,9 @@ class Station:
             return False
 
     @_per_post
-    def finish(self, nz: Nozzle) -> dict | None:
+    def finish(self, nz: Nozzle, auto: bool = False) -> dict | None:
         """Снять итоги налива, записать в журнал, освободить колонку. Пустой налив (0 л) в журнал не пишется.
+        auto — закрывает программа по сроку: и 0 л пишется строкой, иначе внесённые клиентом деньги пропали бы без следа.
 
         Под замком поста состояние проверяется заново: «Отменить заказ» и автозакрытие опросом могли сойтись, и
         проигравший не должен запрашивать итоги у уже свободной колонки (АЗТ 2.0 ответит CAN)."""
@@ -1285,11 +1346,13 @@ class Station:
                     pass
         held = nz.order if nz.order is not None and nz.order.held else None    # неотправленный заказ остаётся
         order, nz.order, nz.last_fill, nz.awaiting = None if held else nz.order, held, res, False
+        self._stop_countdown(nz)
         row = None
-        if res.volume > 0:
+        if res.volume > 0 or (auto and order is not None):
             after = order is None and nz.pump in self.needs_check   # возможно, уже записан оператором
             row = self.journal.add(nz, order, res, counter_end=self._counter(nz),
-                                   check=AFTER_EMERGENCY_CHECK if after else "", underfilled=under, pricing=fact)
+                                   check=AFTER_EMERGENCY_CHECK if after else "", underfilled=under, pricing=fact,
+                                   auto_closed=auto)
             self.on_event("fill", (nz, row))
             if after:
                 self.on_event("after_emergency", (nz, row))

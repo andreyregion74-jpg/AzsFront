@@ -376,4 +376,6 @@ class PostPanel(QFrame):
             refund = Decimal(0)
         if refund > 0 and row.get("underfilled") == "1":
             text += f"\nВозврат клиенту {fmt_money(refund)} ₽"
+            if row.get("auto_closed") == "1":
+                text += " · закрыто автоматически"
         self.last.setText(text)

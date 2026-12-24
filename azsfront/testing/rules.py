@@ -231,6 +231,8 @@ def check_money(h) -> list[Finding]:
             elif refund < 0 and not manual:         # отрицательный возврат допустим, лишь когда оператор ввёл сумму сам
                 out.append(Finding(3, f"{where}: сумма {amount} ₽ больше предоплаты {prepaid} ₽ (возврат {refund} ₽)",
                                    info))
+        if r["auto_closed"] == "1" and r["refund_done"]:
+            out.append(Finding(3, f"{where}: закрыто программой, а возврат отмечен сделанным ({r['refund_done']})", info))
         if accepted is not None:
             total = prepaid
             if total is None and r["preset_kind"] == PresetKind.VOLUME.value and _dec(r["preset_value"]) is not None:

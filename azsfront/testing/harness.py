@@ -98,6 +98,7 @@ def _base() -> dict:
         cfg["payments"][name]["kind"] = kind        # иначе перевод конфига ругается на «вид не задан»
     # касса-эмулятор: у карты — выбор ЧЕК / БЕЗ ЧЕКА, у наличных чек сразу; состояние ККТ — в папке стенда (_start)
     cfg["payments"]["банковская карта"]["allow_no_receipt"] = True
+    cfg["payments"]["банковская карта"]["close_timeout"] = 5       # недолив по карте закрывает и оператор, и программа
     cfg["legal_entities"] = [{"code": 1, "name": "ООО «Стенд»", "inn": "7400000000", "tax_system": "ОСН"}]
     cfg["kassa"] = {"driver": "emul", "legal_entity": 1, "timeout": 5, "status_every": 3600}
     return cfg

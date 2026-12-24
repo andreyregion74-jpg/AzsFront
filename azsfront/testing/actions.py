@@ -920,6 +920,9 @@ def _sale(h, rng, mode: str) -> str:
     if mode == "tech":
         basis = next(i for i, b in enumerate(ws.bases) if b.tech) + 1
         kind = "литры"
+    elif mode == "auto":                                    # основание со сроком: продажу закроет программа
+        basis = next(i for i, b in enumerate(ws.bases) if "close_timeout" in st.payments.get(b.name, {})) + 1
+        kind = rng.choice(["рубли", "литры"])
     accepted = rng.choice([None, "5000", "5000"])
     fuel = rng.randint(0, 2)
     if kind == "рубли":
@@ -940,7 +943,7 @@ def _sale(h, rng, mode: str) -> str:
     h.advance(0.5)
     if not _lift_for_sale(h, nz):
         return label + ": кран занят"
-    if mode == "under":
+    if mode in ("under", "auto"):
         h.advance(rng.randint(4, 10) * 0.25)                # повесили раньше времени
         nz.line.emulator.hang(nz.addr)
     elif mode == "emergency":
@@ -987,6 +990,8 @@ def _sale(h, rng, mode: str) -> str:
         _wait_fill(h, nz)
         nz.line.emulator.hang(nz.addr)
     h.advance(1.5)
+    if mode == "auto":                                      # оператор ничего не нажимает; иногда вмешивается под конец
+        h.advance(rng.choice([2.0, 3.0, 3.5, 8.0, 8.0, 8.0]))
     return label + " " + (_close_sale(h, rng, nz) or "закрыта сама")
 
 
@@ -996,6 +1001,10 @@ def a_sale_full(h, rng) -> str:
 
 def a_sale_under(h, rng) -> str:
     return _sale(h, rng, "under")
+
+
+def a_sale_auto(h, rng) -> str:
+    return _sale(h, rng, "auto")
 
 
 def a_sale_emergency(h, rng) -> str:
@@ -1009,6 +1018,7 @@ def a_sale_tech(h, rng) -> str:
 SCENARIO_ACTIONS = [
     Action("продажа: полная", 10, _sale_can, a_sale_full),
     Action("продажа: недолив", 5, _sale_can, a_sale_under),
+    Action("продажа: недолив без оператора", 3, _sale_can, a_sale_auto),
     Action("продажа: обрыв связи и аварийный сброс", 2, _sale_can, a_sale_emergency),
     Action("продажа: технологический отпуск", 2, _sale_can, a_sale_tech),
 ]
@@ -1160,7 +1170,7 @@ def profile_actions(profile: str) -> list[Action]:
     if profile == "mixed":
         return [replace(a, weight=a.weight * 3) if a in SCENARIO_ACTIONS else a for a in ALL_ACTIONS]
     if profile == "realistic":
-        weights = {"продажа: полная": 40, "продажа: недолив": 15, "продажа: обрыв связи и аварийный сброс": 2,
+        weights = {"продажа: полная": 40, "продажа: недолив": 15, "продажа: недолив без оператора": 10, "продажа: обрыв связи и аварийный сброс": 2,
                    "продажа: технологический отпуск": 5, "смена: закрыть": 0.1, "смена: открыть": 3,
                    "смена: цены ГСМ": 0.1, "смена: движение наличных": 0.1,
                    "смена: отчёты": 0.1}
