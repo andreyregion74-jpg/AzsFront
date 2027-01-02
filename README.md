@@ -1,5 +1,7 @@
 # AzsFront — открытая программа управления АЗС
 
+[![Тесты](https://github.com/andreyregion74-jpg/AzsFront/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/andreyregion74-jpg/AzsFront/actions/workflows/tests.yml)
+
 **Пульт ТРК, касса, смены и резервуары в одной программе на Python. Работает с настоящими колонками через RS-485 или Ethernet, а без железа — на встроенных имитаторах.**
 
 AzsFront делает практик пусконаладки АЗС для небольших станций, которым тяжёлые коммерческие системы не нужны или не по карману. Код открыт, и проекту нужны люди, которые знают колонки, кассы и уровнемеры не по документации, а «в поле».
@@ -23,7 +25,7 @@ AzsFront делает практик пусконаладки АЗС для не
 
 ## Попробовать за минуту (без железа)
 ```bash
-pip install pyserial pyside6 openpyxl
+pip install -r requirements.txt
 python -m azsfront --demo
 ```
 Демо-режим запускает имитаторы колонок, а журнал и настройки держит во временной папке.
@@ -37,7 +39,7 @@ python -m azsfront --demo
 | 🧾 Кассы | Пробить чек на настоящей кассе АТОЛ или Штрих-М; проверить ФФД 1.2 и маркировку |
 | 📏 Уровнемеры | Проверить Veeder-Root TLS на живой консоли; добавить Струну, ПМП, Сенс |
 | 🖥 Интерфейс | Удобство оператора, тёмная тема, разные разрешения экрана |
-| 🧪 Тесты и CI | Расширить тесты, настроить GitHub Actions |
+| 🧪 Тесты и CI | Расширить тесты; они запускаются на GitHub при каждом Pull Request |
 | 📖 Документация | Инструкции по подключению и пусконаладке |
 
 С чего начать — в [CONTRIBUTING.md](CONTRIBUTING.md), небольшие задачи для первого раза — с меткой [good first issue](../../issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22). Вопросы и идеи пишите в [Issues](../../issues) или в [Discussions](../../discussions).
@@ -58,7 +60,7 @@ python -m azsfront --demo
 
 ## Запуск
 ```bash
-pip install pyserial pyside6 openpyxl
+pip install -r requirements.txt
 ```
 ```bash
 start.bat

@@ -14,7 +14,7 @@
 ```bash
 git clone https://github.com/<ваш-логин>/AzsFront.git
 cd AzsFront
-pip install pyserial pyside6 openpyxl
+pip install -r requirements.txt
 python -m azsfront --demo
 ```
 Нужны Python 3 и Windows: кассовые драйверы и сборка exe рассчитаны на Windows.
@@ -23,6 +23,8 @@ python -m azsfront --demo
 ```bash
 python -m unittest discover tests -v
 ```
+Полный прогон долгий; его можно разделить и запустить в нескольких окнах: `python tools/run_tests.py 1/4`, `2/4` и так далее. При каждом Pull Request тесты запускаются на GitHub сами.
+
 Перед Pull Request все тесты должны проходить. Для нового протокола или драйвера нужны тесты на имитаторе или на поддельном драйвере (смотрите `tests/test_atol.py` и `azsfront/emulator.py`).
 
 ## Как устроен код
