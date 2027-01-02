@@ -729,6 +729,8 @@ def main(argv: list[str] | None = None) -> None:
         warn_already_running()
         sys.exit(0)
     config, warnings = migrate(config)          # в память; файл меняется только по «Сохранить»
+    if demo:
+        warnings = []                           # настройки демо готовые — оператору проверять нечего
     app = QApplication(argv)
     app.setStyle("Fusion")
     app.setWindowIcon(QIcon(str(Path(__file__).with_name("azsfront.ico"))))     # значок окон и панели задач

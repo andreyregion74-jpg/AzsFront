@@ -3,6 +3,7 @@
     python tools/release.py                   версия из azsfront/version.py
     python tools/release.py --version 0.2.0   (номер также запишите в azsfront/version.py и закоммитьте)
     python tools/release.py --notes "что нового"   (показывается оператору перед установкой)
+    python tools/release.py --demo            только демо: один файл AzsFront-demo-<версия>.exe, работает на имитаторах
 
 Результат — в `dist/release/<версия>/`:
     AzsFront-<версия>-install.zip   первая установка на АЗС: распаковать в папку (например C:\\AzsFront), запускать AzsFront.exe
@@ -68,6 +69,14 @@ def build_launcher(dist: Path) -> Path:
     return dist / f"{LAUNCHER_NAME}.exe"
 
 
+def build_demo(dist: Path, name: str) -> Path:
+    """Демо одним файлом: без установки, настроек и оборудования."""
+    pyinstaller("--onefile", "--windowed", "--name", name, "--distpath", str(dist), "--workpath", str(WORK / "demo"),
+                "--specpath", str(WORK), "--add-data", f"{ICON};azsfront/ui", "--icon", str(ICON),
+                "--collect-submodules", "azsfront", str(ROOT / "azsfront_demo.py"))
+    return dist / f"{name}.exe"
+
+
 def assemble_install(out: Path, app: Path, launcher: Path, version: str) -> Path:
     """Папка первой установки: запускатель, versions/<версия>, current.txt, пример настроек, пустая data."""
     if out.exists():
@@ -96,14 +105,18 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--version", default=VERSION)
     parser.add_argument("--notes", default="")
     parser.add_argument("--key-dir", default=str(release_keys.DEFAULT_DIR))
+    parser.add_argument("--demo", action="store_true", help="собрать только демо-программу")
     args = parser.parse_args(argv[1:])
     updater.parse_version(args.version)
-    secret = release_keys.load_secret(Path(args.key_dir))
+    secret = None if args.demo else release_keys.load_secret(Path(args.key_dir))
     built = datetime.now().strftime("%d.%m.%Y")
     commit = git_commit()
     BUILD_FILE.write_text(f'DATE = "{built}"\nCOMMIT = "{commit}"\n', encoding="utf-8")
     out = ROOT / "dist" / "release" / args.version
     try:
+        if args.demo:
+            print(f"Демо: {build_demo(out, f'AzsFront-demo-{args.version}')}")
+            return 0
         dist = WORK / "dist"
         app = build_app(dist)
         launcher = build_launcher(dist)
