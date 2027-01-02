@@ -10,6 +10,8 @@ AzsFront делает практик пусконаладки АЗС для не
 
 ![Главный экран AzsFront (демо-режим)](docs/dizajn_screens/main_light_1280x720.png)
 
+> **▶ Посмотреть программу без установки.** [Скачать AzsFront-demo-0.1.8.exe](https://github.com/andreyregion74-jpg/AzsFront/releases/download/demo-0.1.8/AzsFront-demo-0.1.8.exe) (Windows, Python и оборудование не нужны, предварительный выпуск). Станция с тремя ТРК на имитаторах: заказ, налив, касса-эмулятор, смена, отчёты. [Подробнее о выпуске](https://github.com/andreyregion74-jpg/AzsFront/releases/tag/demo-0.1.8).
+
 > **🔧 Наладчикам: тестер колонок PDE (Tatsuno) одним файлом.** [Скачать PdeTest.exe](https://github.com/andreyregion74-jpg/AzsFront/releases/download/pdetest-0.1/PdeTest.exe) (Windows, Python не нужен, предварительный выпуск). Находит ТРК на линии, показывает состояние, отпускает пробную дозу, подбирает код топлива. [Подробнее о выпуске](https://github.com/andreyregion74-jpg/AzsFront/releases/tag/pdetest-0.1). Попробовали — [расскажите, что получилось](../../issues/new?template=hardware.md).
 
 *In English: open-source fuel station (petrol / gas station) control software in Python — fuel dispenser control over RS-485 (Topaz AZT 2.0, Iskra, Livny, Tatsuno PDE), POS, shifts, tank gauging (Veeder-Root TLS), with built-in dispenser emulators. The interface and docs are in Russian; issues in English are welcome.*
@@ -24,6 +26,7 @@ AzsFront делает практик пусконаладки АЗС для не
 - **Пусконаладка:** журнал обмена байтами в HEX и ASCII, имитаторы колонок, «обезьяний» тестер интерфейса.
 
 ## Попробовать за минуту (без железа)
+Проще всего скачать готовое демо (ссылка выше). Из исходников:
 ```bash
 pip install -r requirements.txt
 python -m azsfront --demo
